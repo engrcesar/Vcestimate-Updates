@@ -1,0 +1,9 @@
+{
+  "web": 1,
+  "files": [
+    "index.html",
+    "workbook.json",
+    "standalone.js"
+  ],
+  "minBuild": 8
+}

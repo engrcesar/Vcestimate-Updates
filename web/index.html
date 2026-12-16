@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="standalone.js"></script>
+<script src="/nacl-fast.min.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vcestimate App</title>
+<meta name="claude:search" content="Vcestimate App, a construction cost estimating app built from an Excel estimating workbook. Enter dimensions for earthworks, concrete, masonry, rebar, formwork, roofing, finishes, plumbing and electrical, update material prices and labor rates, and read the bill of materials and total project cost in pesos. A quantity takeoff and cost estimate calculator for contractors, laid out as navy and yellow forms.">
+<style>
+/* Layout idea: a sticky bar that always shows the running total, a step list on the left (a drawer on phones), and each workbook sheet as a column of forms. Yellow fields are typed, like the workbook's yellow cells. */
+:root{
+  --paper:#f2f4f9; --card:#ffffff; --ink:#18233d; --muted:#5a6682; --line:#d3d9e6;
+  --navy:#111111; --navy-ink:#ffffff; --band:#e6e6e6; --field:#fff4cc; --field-line:#d9bf5c;
+  --linked:#1c7a3c; --dim:#c2410c; --face-f:#d3dae7; --face-t:#edf0f6; --face-s:#b4bed0; --warn:#a8500a; --warn-bg:#fdecd6; --good:#1c7a3c; --good-bg:#dcf2e2;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif; --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --paper:#0f1420; --card:#182030; --ink:#e7ecf6; --muted:#9aa6c0; --line:#2b3650;
+  --navy:#000000; --navy-ink:#ffffff; --band:#2a2d33; --field:#3b3410; --field-line:#8a7730;
+  --linked:#74d596; --dim:#ff9b6b; --face-f:#3c4864; --face-t:#4d5a7a; --face-s:#2a3350; --warn:#f5b26b; --warn-bg:#40290f; --good:#74d596; --good-bg:#16351f;}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --paper:#0f1420; --card:#182030; --ink:#e7ecf6; --muted:#9aa6c0; --line:#2b3650;
+  --navy:#000000; --navy-ink:#ffffff; --band:#2a2d33; --field:#3b3410; --field-line:#8a7730;
+  --linked:#74d596; --dim:#ff9b6b; --face-f:#3c4864; --face-t:#4d5a7a; --face-s:#2a3350; --warn:#f5b26b; --warn-bg:#40290f; --good:#74d596; --good-bg:#16351f;}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font:400 15px/1.45 var(--body);font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--field-line);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;letter-spacing:.01em}
+
+.top{position:sticky;top:0;z-index:20;background:var(--navy);color:var(--navy-ink);display:flex;align-items:center;gap:12px;padding:calc(8px + env(safe-area-inset-top)) 16px 8px;min-height:56px}
+.menu-btn{background:transparent;border:1px solid rgba(255,255,255,.35);color:inherit;border-radius:6px;padding:6px 10px;font-weight:600}
+.top .where{flex:1;min-width:0}
+.top .where b{display:block;font:600 20px/1.1 var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .where span{display:block;font-size:12px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .total{text-align:right;background:transparent;border:0;color:inherit;padding:0}
+.top .total small{display:block;font-size:11px;opacity:.8}
+.top .total b{font:700 22px/1 var(--display)}
+
+.shell{display:flex;align-items:flex-start}
+nav{width:232px;flex:none;padding:12px 8px 40px;position:sticky;top:56px;max-height:calc(100vh - 56px);overflow:auto;border-right:1px solid var(--line);background:var(--card)}
+nav h3{font:600 12px/1 var(--body);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:14px 10px 6px}
+nav a{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:6px;color:var(--ink);text-decoration:none}
+nav a:hover{background:var(--band)}
+nav a[aria-current="page"]{background:var(--navy);color:var(--navy-ink)}
+nav a i{font-style:normal;font-size:12px;color:var(--muted)}
+nav a[aria-current="page"] i{color:inherit;opacity:.85}
+.scrim{display:none}
+@media (max-width:899px){
+  nav{position:fixed;top:0;left:0;bottom:0;max-height:none;z-index:40;transform:translateX(-105%);transition:transform .18s;width:min(280px,84vw);box-shadow:0 0 30px rgba(0,0,0,.3)}
+  body.nav-open nav{transform:none}
+  body.nav-open .scrim{display:block;position:fixed;inset:0;background:rgba(10,15,30,.45);z-index:30}
+}
+@media (min-width:900px){.menu-btn{display:none}}
+
+main{flex:1;min-width:0;padding:16px 16px calc(72px + env(safe-area-inset-bottom));max-width:980px}
+.title{font:700 30px/1.1 var(--display);margin:4px 0 6px}
+.lede{color:var(--muted);margin:0 0 6px;max-width:68ch}
+.stack{display:flex;flex-direction:column;gap:10px}
+.sec{margin-top:16px;background:var(--band);padding:7px 12px;border-radius:6px;font:600 17px/1.25 var(--display)}
+.note{color:var(--muted);font-size:13.5px;max-width:72ch;margin:0}
+.grp{font:600 13px/1.3 var(--body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:12px 2px 0}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px}
+details.card>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);flex:none;margin-left:2px}
+details.card[open]>summary::after{transform:rotate(-135deg)}
+details.card[open]>summary{border-bottom:1px solid var(--line)}
+.badge{flex:none;min-width:26px;text-align:center;font:600 12px/22px var(--body);background:var(--band);border-radius:4px;padding:0 6px}
+.ttl{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.ttl.empty{color:var(--muted);font-weight:400}
+.key{flex:none;text-align:right;font-size:13px;color:var(--muted);max-width:46%}
+.key b{display:block;color:var(--ink);font:600 17px/1.1 var(--display)}
+.body{padding:12px;display:flex;flex-direction:column;gap:12px}
+.flat{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.flat .head{display:flex;gap:10px;align-items:center}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.f{display:flex;flex-direction:column;gap:3px;min-width:0}
+.f label{font-size:12.5px;color:var(--muted);line-height:1.25}
+.f input,.f select,td input,td select,.price>input{width:100%;background:var(--field);border:1px solid var(--field-line);border-radius:6px;padding:8px 9px;min-height:38px}
+.f.wide{grid-column:1/-1}
+.outs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 14px;margin:0}
+.outs div{display:flex;flex-direction:column;border-top:1px solid var(--line);padding-top:5px}
+.outs dt{font-size:12px;color:var(--muted);line-height:1.25}
+.outs dd{margin:0;font-weight:600}
+.linked{color:var(--linked)}
+.rowact{display:flex;justify-content:flex-end}
+.btn{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px;font-weight:500}
+.btn.pri{background:var(--navy);color:var(--navy-ink);border-color:var(--navy)}
+.btn.sm{padding:4px 9px;font-size:13px}
+.btn.add{border-style:dashed;align-self:flex-start}
+.tot{background:var(--band);border-radius:8px;padding:10px 12px}
+.tot h4{margin:0 0 6px;font:600 15px/1 var(--display);text-transform:uppercase;letter-spacing:.05em}
+
+.kv{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,200px);gap:4px 14px;align-items:center;padding:8px 12px;background:var(--card);border:1px solid var(--line);border-radius:8px}
+.kv .lab{font-weight:500;overflow-wrap:anywhere}
+.kv .val{text-align:right;font-weight:600;overflow-wrap:anywhere}
+.kv .vals{display:flex;flex-direction:column;gap:6px}
+.kv .hint{grid-column:1/-1;color:var(--muted);font-size:12.5px}
+.kv .f label{text-align:left}
+.kv.text{grid-template-columns:110px minmax(0,1fr)}
+.kv.text .val{text-align:left;font-weight:400}
+@media (max-width:480px){.kv{grid-template-columns:minmax(0,1fr) 130px}.kv.text{grid-template-columns:1fr}}
+
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line);vertical-align:middle}
+th:first-child,td:first-child,td.txt,th.txt{text-align:left}
+thead th{background:var(--navy);color:var(--navy-ink);font-weight:500;font-size:12.5px;line-height:1.25}
+tr.g td{background:var(--band);font-weight:600;text-align:left}
+tr.t td{font-weight:700;background:var(--band)}
+td input,td select{min-width:84px;padding:6px 7px;min-height:34px;text-align:right}
+td.txt input{text-align:left;min-width:150px}
+
+.hero{background:var(--navy);color:var(--navy-ink);border-radius:10px;padding:16px;display:grid;gap:14px}
+.hero .big small{display:block;opacity:.85;font-size:13px}
+.hero .big b{font:700 clamp(34px,9vw,52px)/1 var(--display)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.tiles div{border-top:1px solid rgba(255,255,255,.3);padding-top:6px}
+.tiles small{display:block;opacity:.85;font-size:12px}
+.tiles b{font:600 22px/1.1 var(--display)}
+.bar{display:flex;height:16px;border-radius:4px;overflow:hidden;background:rgba(255,255,255,.18);gap:2px}
+.bar i{display:block;min-width:0}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--c);margin-right:5px}
+.pill{border-radius:8px;padding:9px 12px;font-weight:500}
+.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.good{background:var(--good-bg);color:var(--good)}
+.pill a{color:inherit}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.price{display:grid;grid-template-columns:minmax(0,1fr) 128px;gap:4px 10px;align-items:center;padding:8px 12px}
+.price .nm{overflow-wrap:anywhere}
+.price .nm small{color:var(--muted);display:block}
+.price input{text-align:right}
+.price details{grid-column:1/-1}
+.price details summary{font-size:12.5px;color:var(--muted);cursor:pointer}
+.price details .fields{margin-top:8px}
+.est{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px}
+.est .nm{flex:1;min-width:160px}
+.est .nm small{display:block;color:var(--muted)}
+.pager{display:flex;justify-content:space-between;gap:10px;margin-top:22px}
+.pager a{flex:1;text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.pager a small{display:block;color:var(--muted)}
+.pager a.next{text-align:right}
+.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:9px 14px;border-radius:8px;z-index:50;max-width:90vw}
+.loading{padding:40px 0;color:var(--muted)}
+.figbox{background:var(--card);border:1px solid var(--line);border-radius:8px}
+.figbox>summary{cursor:pointer;padding:9px 12px;font-weight:600;color:var(--dim)}
+.figbox[open]>summary{border-bottom:1px solid var(--line)}
+.figbox .fig{border:0;border-radius:0 0 8px 8px}
+.fig{margin:0;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.fig svg{width:100%;max-width:440px;height:auto;align-self:center;display:block;overflow:visible}
+.fig .f,.fig .t,.fig .s,.fig .hl,.fig .ghf,.fig .pit,.fig .grv,.fig .fil,.fig .chb,.fig .open,.fig .slb,.fig .tile{stroke:var(--ink);stroke-width:1.1;stroke-linejoin:round}
+.fig .wtr{fill:#cfe2f5;stroke:none}.fig .f{fill:var(--face-f)}.fig .t{fill:var(--face-t)}.fig .s{fill:var(--face-s)}
+.fig .hl{fill:var(--field);stroke:var(--field-line)}.fig .ghf{fill:var(--line);stroke:var(--muted);stroke-dasharray:4 3}
+.fig .pit{fill:var(--paper);stroke:var(--muted);stroke-dasharray:5 4}.fig .grv{fill:var(--face-t);stroke-dasharray:2 2}.fig .fil{fill:var(--band)}
+.fig .chb,.fig .slb{fill:var(--face-t)}.fig .open{fill:var(--paper)}.fig .tile{fill:var(--field)}
+.fig .dm{stroke:var(--dim);stroke-width:1.2}.fig .ah{fill:var(--dim)}.fig .ex{stroke:var(--dim);stroke-width:.7;opacity:.6}
+.fig .gl{stroke:var(--ink);stroke-width:1.4}.fig .gt{stroke:var(--muted);stroke-width:.8}.fig .gh{stroke:var(--muted);stroke-dasharray:4 3}
+.fig .cj{stroke:var(--muted);stroke-width:.7;opacity:.8}.fig .vb,.fig .bar2{stroke:var(--dim);stroke-width:1.2;stroke-dasharray:5 3;opacity:.8}
+.fig .hb{stroke:var(--dim);stroke-width:1.4}.fig .bar{stroke:var(--ink);stroke-width:2.2;stroke-linecap:round}.fig .fm{stroke:var(--field-line);stroke-width:4;stroke-linecap:round}
+.fig .hp{stroke:var(--ink);stroke-width:1}.fig .hoop{fill:none;stroke:var(--ink);stroke-width:1.6}.fig .dot{fill:var(--ink)}
+.fig .pur{stroke:var(--ink);stroke-width:1.3}.fig .sht{stroke:var(--muted);stroke-width:.8;stroke-dasharray:3 3}
+.fig .lb{fill:var(--dim);font:700 13px var(--body);paint-order:stroke;stroke:var(--paper);stroke-width:4px;stroke-linejoin:round}
+.fig .nt{fill:var(--muted);font:11.5px var(--body);paint-order:stroke;stroke:var(--paper);stroke-width:3px}
+.legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:3px 14px;margin:0;font-size:13px;line-height:1.35}
+.legend div{display:flex;gap:8px}.legend dt{font-weight:700;color:var(--dim);min-width:26px;flex:none}.legend dd{margin:0}
+.fignote{margin:0;font-size:12.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header class="top">
+  <button class="menu-btn" id="menuBtn" type="button" aria-controls="nav" aria-expanded="false">Menu</button>
+  <div class="where"><b id="whereSheet">Summary</b></div>
+  <button class="total" id="totalBtn" type="button" title="Open the cost summary"><small>Total project cost</small><b id="topTotal">₱0</b></button>
+</header>
+<div class="shell">
+  <nav id="nav" aria-label="Sheets"></nav>
+  <div class="scrim" id="scrim"></div>
+  <main id="view"><p class="loading">Loading the estimating workbook…</p></main>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="/hyperformula.full.min.js"></script>
+<script src="/jspdf.umd.min.js"></script>
+<script src="/jspdf.plugin.autotable.min.js"></script>
+<script>
+"use strict";
+const NAV = [
+  ["Overview", [["summary","Summary","Summary","Total cost"],["estimates","My estimates",null,"Open, new, copy"]]],
+  ["Set up", [["s-settings","Settings","Settings","Project, mark-ups"],["s-prices","Prices","Prices","Material prices"],["s-laborrates","Labor rates","LaborRates","Wages"]]],
+  ["Takeoff", [["s-earthworks","Earthworks","Earthworks"],["s-concrete","Concrete","Concrete"],["s-masonry","Masonry","Masonry"],["s-rebar","Rebar","Rebar"],["s-seismic","Seismic hoops","Seismic"],["s-formwork","Formwork","Formwork"],["s-roofing","Roofing","Roofing"],["s-dryworks","Ceilings and drywall","DryWorks"],["s-tiles","Tiles","Tiles"],["s-painting","Painting","Painting"],["s-doorswindows","Doors and windows","DoorsWindows"],["s-plumbing","Plumbing","Plumbing"],["s-septic","Septic tank","Plumbing","Size and materials"],["s-electrical","Electrical","Electrical"]]],
+  ["Costs", [["s-bom","Bill of materials","BOM"],["s-labor","Labor","Labor"],["s-equipment","Equipment","Equipment"],["report","Download report",null,"PDF"]]],
+  ["Reference", [["s-factors","Factors","Factors"],["s-checklist","Checklist","Checklist"],["s-guide","Guide","Guide"]]]
+];
+const PAGES = NAV.flatMap(g => g[1]);
+// Pages that show part of a sheet: [first row, last row].
+const PAGE_ROWS = { "s-plumbing": [1, 61], "s-septic": [62, 9999] };
+const TAKEOFF = ["Earthworks","Concrete","Masonry","Rebar","Seismic","Formwork","Roofing","DryWorks","Tiles","Painting","DoorsWindows","Plumbing","Electrical"];
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+let WB = null, hf = null, SH = {}, BLOCKS = {};
+let cur = { id: null, ov: {}, t: 0 };
+let db = null, dbRead = false, downloads = null, estList = [];
+let binds = [];
+
+/* ---------- engine ---------- */
+function buildEngine() {
+  const data = {};
+  for (const s of WB.sheets) {
+    const g = Array.from({ length: s.maxr }, () => Array(s.maxc).fill(null));
+    for (const c of s.cells) if (c.v !== undefined) g[c.r - 1][c.c - 1] = fixFormula(c.v);
+    data[s.name] = g;
+  }
+  if (hf) hf.destroy();
+  hf = HyperFormula.buildFromSheets(data, { licenseKey: "gpl-v3", useArrayArithmetic: true });
+  for (const k in WB.names) hf.addNamedExpression(k, "=" + WB.names[k]);
+  for (const s of WB.sheets) SH[s.name].id = hf.getSheetId(s.name);
+}
+// Excel reads INDEX(one-row range, n) as the n-th column; the engine needs the row spelled out.
+function fixFormula(v) { return typeof v === "string" && v[0] === "=" ? v.replace(/INDEX\((\$?[A-Z]+\$?(\d+):\$?[A-Z]+\$?\2),/g, "INDEX($1,1,") : v; }
+function val(sheet, r, c) { return hf.getCellValue({ sheet: SH[sheet].id, row: r - 1, col: c - 1 }); }
+function meta(sheet, r, c) { const row = SH[sheet].rows[r]; return row ? row[c] : undefined; }
+function applyOverrides(ov) {
+  hf.batch(() => { for (const k in ov) { const [sh, rc] = k.split("!"); const [r, c] = rc.split(","); if (SH[sh]) hf.setCellContents({ sheet: SH[sh].id, row: r - 1, col: c - 1 }, [[ov[k]]]); } });
+}
+function setCell(sheet, r, c, v) {
+  const m = meta(sheet, r, c), key = sheet + "!" + r + "," + c;
+  if (v === null && m && typeof m.v === "string" && m.v[0] === "=") { v = fixFormula(m.v); delete cur.ov[key]; }
+  else cur.ov[key] = v;
+  hf.setCellContents({ sheet: SH[sheet].id, row: r - 1, col: c - 1 }, [[v]]);
+  touched(); refresh();
+}
+
+/* ---------- number formats ---------- */
+function splitFmt(f) { const out = []; let s = "", q = false; for (const ch of f) { if (ch === '"') q = !q; if (ch === ";" && !q) { out.push(s); s = ""; } else s += ch; } out.push(s); return out; }
+function renderSec(sec, v) {
+  sec = sec.replace(/\[[^\]]*\]/g, "");
+  let pre = "", post = "", pat = "", seen = false, pct = false;
+  for (let i = 0; i < sec.length; i++) {
+    const ch = sec[i];
+    if (ch === '"') { const j = sec.indexOf('"', i + 1); const lit = sec.slice(i + 1, j); if (seen) post += lit; else pre += lit; i = j; }
+    else if ("#0,.".includes(ch)) { pat += ch; seen = true; }
+    else if (ch === "%") { pct = true; post += "%"; }
+    else if (ch === "@") { /* text placeholder */ }
+    else if (seen) post += ch; else pre += ch;
+  }
+  if (!pat) return pre + post;
+  const dec = (pat.split(".")[1] || "").length;
+  return pre + (pct ? v * 100 : v).toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: pat.includes(",") }) + post;
+}
+function fmt(v, f) {
+  if (v == null || v === "") return "";
+  if (typeof v === "object") return v.value || "#ERR";
+  if (typeof v !== "number") return String(v);
+  if (!f) return v.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  const secs = splitFmt(f);
+  if (v > 0 || secs.length === 1) return (v < 0 ? "-" : "") + renderSec(secs[0], Math.abs(v));
+  if (v < 0) return renderSec(secs[1], -v);
+  return secs.length > 2 ? renderSec(secs[2], 0) : renderSec(secs[0], 0);
+}
+const peso = v => "₱" + (typeof v === "number" ? v : 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
+// Text typed in the workbook (an item code such as "6.10") is shown as written, not re-read as a number.
+function show(sheet, r, c) { const m = meta(sheet, r, c); if (m && m.k !== "i" && typeof m.v === "string" && m.v[0] !== "=") return m.v; return fmt(val(sheet, r, c), m && m.f); }
+
+/* ---------- sheet structure ---------- */
+function indexWorkbook() {
+  for (const s of WB.sheets) {
+    const rows = {};
+    for (const c of s.cells) (rows[c.r] ||= {})[c.c] = c;
+    const dv = s.dv.flatMap(([rng, f]) => { const m = rng.match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/); if (!m) return []; const c1 = colNum(m[1]), c2 = colNum(m[3] || m[1]); return [{ r1: +m[2], r2: +(m[4] || m[2]), c1, c2, f }]; });
+    SH[s.name] = { name: s.name, rows, maxr: s.maxr, maxc: s.maxc, dv };
+  }
+}
+const colNum = a => a.split("").reduce((x, ch) => x * 26 + ch.charCodeAt(0) - 64, 0);
+const isF = m => typeof m.v === "string" && m.v[0] === "=";
+const cellsOf = (S, r) => Object.values(S.rows[r] || {}).sort((a, b) => a.c - b.c);
+function parseSheet(name) {
+  if (BLOCKS[name]) return BLOCKS[name];
+  const S = SH[name], blocks = []; let table = null, lastHead = null;
+  for (let r = 1; r <= S.maxr; r++) {
+    const cs = cellsOf(S, r);
+    if (!cs.length) { table = null; continue; }
+    if (cs.filter(c => c.k === "h").length >= 2) { table = { type: "table", head: r, cols: cs.filter(c => c.k === "h").map(c => c.c), rows: [] }; lastHead = table; blocks.push(table); continue; }
+    const lone = cs.length === 1 && typeof cs[0].v === "string" && !isF(cs[0]) && cs[0].k !== "i";
+    if (cs.every(c => c.k === "s")) { if (table) table.rows.push({ r, group: true }); else blocks.push({ type: "section", r, c: cs.find(c => typeof c.v === "string").c }); continue; }
+    if (lone && r === 1) { blocks.push({ type: "title", r, c: cs[0].c }); continue; }
+    if (lone && (!table || cs[0].v.length > 60)) { table = null; blocks.push({ type: (cs[0].b || cs[0].t) && cs[0].v.length < 60 ? "section" : "note", r, c: cs[0].c }); continue; }
+    if (table) { table.rows.push({ r, total: cs.some(c => c.k === "g") }); continue; }
+    blocks.push({ type: "kv", r, head: lastHead });
+  }
+  return (BLOCKS[name] = blocks);
+}
+function listFor(sheet, r, c) {
+  const d = SH[sheet].dv.find(d => r >= d.r1 && r <= d.r2 && c >= d.c1 && c <= d.c2);
+  if (!d) return null;
+  if (d.f[0] === '"') return d.f.slice(1, -1).split(",");
+  const m = d.f.replace(/^=/, "").match(/^(?:(\w+)!)?\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$/);
+  if (!m) return null;
+  const sh = m[1] || sheet, out = [];
+  for (let rr = +m[3]; rr <= +m[5]; rr++) { const v = val(sh, rr, colNum(m[2])); if (v != null && v !== "") out.push(String(v)); }
+  return out;
+}
+
+/* ---------- inputs and outputs ---------- */
+function bindOut(node, sheet, r, c, wrap) {
+  const m = meta(sheet, r, c);
+  if (m && m.x) node.classList.add("linked");
+  const b = { node, sheet, r, c, wrap }; binds.push(b); paint(b); return node;
+}
+function paint(b) {
+  if (b.fn) { b.fn(); return; }
+  const t = show(b.sheet, b.r, b.c);
+  if (b.input) { if (document.activeElement !== b.node) b.node.value = t; return; }
+  b.node.textContent = t;
+  if (b.wrap) b.wrap.hidden = t === "";
+}
+function refresh() { for (const b of binds) paint(b); paintTop(); }
+function onRefresh(fn) { binds.push({ fn }); fn(); }
+function rawText(sheet, r, c) {
+  const m = meta(sheet, r, c), v = val(sheet, r, c);
+  if (v == null || v === "") return "";
+  if (typeof v !== "number") return typeof v === "object" ? "" : String(v);
+  const pct = m && m.f && m.f.includes("%");
+  return String(+((pct ? v * 100 : v).toPrecision(12)));
+}
+function parseEntry(s, pct) {
+  s = s.trim(); if (s === "") return null;
+  const n = s.replace(/,/g, "").replace(/%$/, "");
+  if (/^-?(\d+\.?\d*|\.\d+)$/.test(n)) return pct ? +(Number(n) / 100).toPrecision(12) : Number(n);
+  return s;
+}
+function isNumericCell(sheet, r, c, table) {
+  const m = meta(sheet, r, c);
+  if (m.f || typeof m.v === "number") return true;
+  if (typeof m.v === "string") return false;
+  if (table) for (const row of table.rows) { const o = meta(sheet, row.r, c); if (o && typeof o.v === "number") return true; if (o && typeof o.v === "string" && !isF(o)) return false; }
+  return false;
+}
+function control(sheet, r, c, table) {
+  const m = meta(sheet, r, c), id = "f-" + sheet + "-" + r + "-" + c, opts = listFor(sheet, r, c);
+  const pct = !!(m.f && m.f.includes("%"));
+  let node;
+  if (opts) {
+    node = el("select"); node.append(new Option("", ""));
+    const now = rawText(sheet, r, c);
+    for (const o of opts) node.append(new Option(o, o));
+    if (now && !opts.includes(now)) node.append(new Option(now, now));
+    node.value = now;
+    node.addEventListener("change", () => setCell(sheet, r, c, parseEntry(node.value, false)));
+  } else {
+    node = el("input"); node.type = "text"; node.autocomplete = "off";
+    if (isNumericCell(sheet, r, c, table)) node.inputMode = "decimal";
+    if (isF(m)) { binds.push({ node, sheet, r, c, input: true }); node.value = show(sheet, r, c); }
+    else node.value = rawText(sheet, r, c);
+    node.addEventListener("input", () => setCell(sheet, r, c, parseEntry(node.value, pct)));
+  }
+  node.id = id; node.dataset.pct = pct ? "1" : "";
+  return node;
+}
+function field(sheet, r, c, label, table) {
+  const m = meta(sheet, r, c), w = el("div", "f"), node = control(sheet, r, c, table);
+  const lab = el("label", null, label + (node.dataset.pct && !/%/.test(label) ? " (%)" : "")); lab.htmlFor = node.id;
+  if (!node.inputMode && node.tagName === "INPUT" && /name|description|remarks|member|wall|room|item|surface|area$|mark|element|work|partition|facade|plane|pipe|equipment/i.test(label) && typeof m.v !== "number") w.classList.add("wide");
+  w.append(lab, node); return w;
+}
+const headText = (sheet, t, c) => t && t.cols.includes(c) ? show(sheet, t.head, c) : "";
+
+/* ---------- renderers ---------- */
+function renderSheet(name, root, rows) {
+  let blocks = parseSheet(name);
+  if (rows) { blocks = blocks.filter(b => { const r = b.type === "table" ? b.head : b.r; return r >= rows[0] && r <= rows[1]; }); if (rows[0] > 1) root.append(el("h1", "title", "Septic tank")); }
+  for (const b of blocks) {
+    if (b.type === "title") root.append(el("h1", "title", meta(name, b.r, b.c).v));
+    else if (b.type === "section") { root.append(el("h2", "sec", meta(name, b.r, b.c).v)); if (SECTION_FIG[name + ":" + b.r]) root.append(sectionFig(SECTION_FIG[name + ":" + b.r])); }
+    else if (b.type === "note") { root.append(el("p", "note", meta(name, b.r, b.c).v)); if (SECTION_FIG[name + ":" + b.r]) root.append(sectionFig(SECTION_FIG[name + ":" + b.r])); }
+    else if (b.type === "kv") root.append(renderKV(name, b));
+    else if (SECTION_FIG[name + ":" + b.head] && (root.append(sectionFig(SECTION_FIG[name + ":" + b.head])), false)) { /* drawing added above the table */ }
+    else if (name === "Prices") root.append(renderPrices(name, b));
+    else if (b.cols.length <= 5 || name === "Factors") root.append(renderGrid(name, b));
+    else root.append(renderCards(name, b));
+  }
+}
+function renderKV(sheet, b) {
+  const cs = cellsOf(SH[sheet], b.r), row = el("div", "kv");
+  let labCell = cs.find(c => c.k !== "i" && typeof val(sheet, b.r, c.c) === "string" && val(sheet, b.r, c.c) !== "");
+  if (!labCell) labCell = cs.find(c => c.k !== "i" && isF(c));
+  const lab = el("div", "lab"); row.append(lab);
+  if (labCell) bindOut(lab, sheet, b.r, labCell.c);
+  const rest = cs.filter(c => c !== labCell), vals = el("div", "vals"), valueCells = rest.filter(c => c.k === "i" || isF(c) || typeof c.v === "number");
+  let textOnly = true;
+  for (const c of rest) {
+    if (c.k === "i") { textOnly = false; const h = valueCells.length > 1 ? headText(sheet, b.head, c.c) : ""; if (h) vals.append(field(sheet, b.r, c.c, h)); else { const n = control(sheet, b.r, c.c); n.setAttribute("aria-label", labCell ? String(val(sheet, b.r, labCell.c)) : "Value"); const w = el("div", "f"); w.append(n); vals.append(w); } }
+    else if (isF(c) || typeof c.v === "number") { textOnly = false; const v = el("div", "val"); const h = valueCells.length > 1 ? headText(sheet, b.head, c.c) : ""; if (h) { const s = el("small", "note", h + " "); const w = el("div", "val"); const sp = el("span"); bindOut(sp, sheet, b.r, c.c); w.append(s, sp); vals.append(w); } else { bindOut(v, sheet, b.r, c.c); vals.append(v); } }
+    else if (typeof c.v === "string") { if (valueCells.length || vals.childNodes.length) row.append(el("div", "hint", c.v)); else { const v = el("div", "val", c.v); vals.append(v); } }
+  }
+  if (textOnly) row.classList.add("text");
+  row.insertBefore(vals, lab.nextSibling);
+  if (labCell && isF(labCell)) onRefresh(() => { row.hidden = val(sheet, b.r, labCell.c) === "" || val(sheet, b.r, labCell.c) == null; });
+  return row;
+}
+function renderGrid(sheet, t) {
+  const wrap = el("div", "scroll"), tb = el("table"), th = el("thead"), hr = el("tr"), body = el("tbody");
+  const txt = c => t.rows.some(row => { const m = meta(sheet, row.r, c); return m && typeof m.v === "string" && !isF(m) && !row.group; });
+  for (const c of t.cols) { const h = el("th", txt(c) ? "txt" : "", show(sheet, t.head, c)); hr.append(h); }
+  th.append(hr); tb.append(th, body);
+  for (const row of t.rows) {
+    const tr = el("tr", row.group ? "g" : row.total ? "t" : "");
+    if (row.group) { const td = el("td"); td.colSpan = t.cols.length; td.textContent = cellsOf(SH[sheet], row.r).map(c => c.v).filter(v => typeof v === "string").join(" "); tr.append(td); body.append(tr); continue; }
+    for (const c of t.cols) {
+      const m = meta(sheet, row.r, c), td = el("td", txt(c) ? "txt" : "");
+      if (m && m.k === "i") { const n = control(sheet, row.r, c, t); n.setAttribute("aria-label", show(sheet, t.head, c)); td.append(n); }
+      else if (m) bindOut(td, sheet, row.r, c);
+      tr.append(td);
+    }
+    body.append(tr);
+  }
+  wrap.append(tb); return wrap;
+}
+function tableShape(sheet, t) {
+  if (t.shape) return t.shape;
+  const first = t.cols[0], h0 = show(sheet, t.head, first), sample = t.rows.find(r => !r.group && !r.total && meta(sheet, r.r, first) && meta(sheet, r.r, first).v !== undefined);
+  const sv = sample ? meta(sheet, sample.r, first).v : null;
+  const badge = /^(No\.|Ckt|Code|Line|Mark)$/.test(h0) || typeof sv === "number" || (typeof sv === "string" && /^\d+(\.\d+)?$/.test(sv));
+  const titleCol = badge ? t.cols[1] : first;
+  const fcols = t.cols.filter(c => t.rows.some(r => !r.group && !r.total && meta(sheet, r.r, c) && isF(meta(sheet, r.r, c)) && meta(sheet, r.r, c).k !== "i"));
+  const heads = Object.fromEntries(t.cols.map(c => [c, show(sheet, t.head, c)]));
+  const keyCol = [...fcols].reverse().find(c => /₱/.test(heads[c])) || fcols.find(c => /volume|mass|area|total|pcs|liters|lengths/i.test(heads[c])) || fcols[0];
+  return (t.shape = { badgeCol: badge ? first : null, titleCol, keyCol, heads });
+}
+function rowEmpty(sheet, t, row) {
+  const cs = cellsOf(SH[sheet], row.r), ins = cs.filter(c => c.k === "i");
+  if (!ins.length) return false;
+  if (cs.some(c => c.k !== "i" && typeof c.v === "string" && !isF(c))) return false;
+  return ins.every(c => { const v = val(sheet, row.r, c.c); return v == null || v === ""; });
+}
+function renderCards(sheet, t) {
+  const sh = tableShape(sheet, t), box = el("div", "stack"), hidden = [];
+  for (const row of t.rows) {
+    if (row.group) { box.append(el("div", "grp", cellsOf(SH[sheet], row.r).map(c => c.v).filter(v => typeof v === "string").join(" "))); continue; }
+    if (row.total) { box.append(totalCard(sheet, t, row, sh)); continue; }
+    const card = rowCard(sheet, t, row, sh);
+    if (rowEmpty(sheet, t, row)) { card.hidden = true; hidden.push(card); }
+    box.append(card);
+  }
+  if (hidden.length) {
+    const add = el("button", "btn add", "+ Add " + (sh.heads[sh.titleCol] || "row").toLowerCase().replace(/ \(.*/, "")); add.type = "button";
+    add.addEventListener("click", () => { const c = hidden.shift(); if (!c) return; c.hidden = false; if (c.tagName === "DETAILS") c.open = true; const f = c.querySelector("input,select"); if (f) f.focus(); if (!hidden.length) add.hidden = true; });
+    box.insertBefore(add, hidden[0]);
+    add.addEventListener("click", () => { if (hidden[0]) box.insertBefore(add, hidden[0]); });
+  }
+  return box;
+}
+function totalCard(sheet, t, row, sh) {
+  const card = el("div", "tot"), dl = el("dl", "outs"), cs = cellsOf(SH[sheet], row.r);
+  const lab = cs.find(c => typeof c.v === "string" && !isF(c));
+  card.append(el("h4", null, lab ? lab.v : "Total"));
+  for (const c of cs) { if (c === lab) continue; const d = el("div"), dd = el("dd"); d.append(el("dt", null, sh.heads[c.c] || ""), dd); bindOut(dd, sheet, row.r, c.c, d); dl.append(d); }
+  card.append(dl); return card;
+}
+function rowCard(sheet, t, row, sh) {
+  const cs = cellsOf(SH[sheet], row.r), ins = cs.filter(c => c.k === "i"), compact = ins.length <= 4;
+  const card = el(compact ? "div" : "details", "card"), head = el(compact ? "div" : "summary", compact ? "head" : "");
+  if (sh.badgeCol != null) { const bd = el("span", "badge"); bindOut(bd, sheet, row.r, sh.badgeCol, bd); head.append(bd); }
+  const ttl = el("span", "ttl"); head.append(ttl);
+  onRefresh(() => { const v = val(sheet, row.r, sh.titleCol); const s = v == null || v === "" ? "" : String(typeof v === "object" ? "" : v); ttl.textContent = s || "New " + (sh.heads[sh.titleCol] || "row").toLowerCase().replace(/ \(.*/, ""); ttl.classList.toggle("empty", !s); });
+  if (sh.keyCol && meta(sheet, row.r, sh.keyCol)) { const k = el("span", "key"), b = el("b"); k.append(document.createTextNode(sh.heads[sh.keyCol]), b); bindOut(b, sheet, row.r, sh.keyCol, k); head.append(k); }
+  const body = el("div", compact ? "" : "body"), fields = el("div", "fields"), dl = el("dl", "outs");
+  for (const c of cs) {
+    if (c.c === sh.badgeCol && c.k !== "i") continue;
+    const h = sh.heads[c.c] || "";
+    if (c.k === "i") fields.append(field(sheet, row.r, c.c, h || "Value", t));
+    else if (c.c !== sh.titleCol && c.c !== sh.keyCol && (isF(c) || c.v !== undefined)) { const d = el("div"), dd = el("dd"); d.append(el("dt", null, h), dd); bindOut(dd, sheet, row.r, c.c, d); dl.append(d); }
+  }
+  if (compact) { card.classList.add("flat"); card.append(head); if (fields.childNodes.length) card.append(fields); if (dl.childNodes.length) card.append(dl); return card; }
+  if (ROW_FIG[sheet]) body.append(rowFig(sheet, row.r));
+  if (fields.childNodes.length) body.append(fields);
+  if (dl.childNodes.length) body.append(dl);
+  const act = el("div", "rowact"), clr = el("button", "btn sm", "Clear this row"); clr.type = "button";
+  clr.addEventListener("click", () => { hf.batch(() => { for (const c of ins) { const key = sheet + "!" + row.r + "," + c.c; if (isF(c)) { delete cur.ov[key]; hf.setCellContents({ sheet: SH[sheet].id, row: row.r - 1, col: c.c - 1 }, [[fixFormula(c.v)]]); } else { cur.ov[key] = null; hf.setCellContents({ sheet: SH[sheet].id, row: row.r - 1, col: c.c - 1 }, [[null]]); } } }); for (const n of card.querySelectorAll("input,select")) n.value = ""; touched(); refresh(); });
+  act.append(clr); body.append(act); card.append(head, body); return card;
+}
+function renderPrices(sheet, t) {
+  const box = el("div", "stack"), H = c => show(sheet, t.head, c);
+  for (const row of t.rows) {
+    if (row.group) { box.append(el("div", "grp", cellsOf(SH[sheet], row.r).map(c => c.v).filter(v => typeof v === "string").join(" "))); continue; }
+    const r = row.r, card = el("div", "card price"), nm = el("div", "nm"), name = el("span"), unit = el("small");
+    bindOut(name, sheet, r, 2); nm.append(name, unit);
+    const price = control(sheet, r, 7, t);
+    onRefresh(() => { const ov = val(sheet, r, 7), q = [4, 5, 6].some(c => typeof val(sheet, r, c) === "number"), d = show(sheet, r, 10); unit.textContent = "per " + show(sheet, r, 3) + " · " + (ov > 0 ? "using your price" : q ? "using lowest quote " + show(sheet, r, 8) : d && d !== "-" ? "using Legazpi average " + d : "no price yet"); price.placeholder = d && d !== "-" ? d : "₱ price"; }); price.setAttribute("aria-label", "Price for " + show(sheet, r, 2));
+    const more = el("details"), sm = el("summary", null, "Quotes and supplier"), fs = el("div", "fields");
+    for (const c of [4, 5, 6, 9]) fs.append(field(sheet, r, c, H(c), t));
+    more.append(sm, fs); card.append(nm, price, more); box.append(card);
+  }
+  return box;
+}
+
+/* ---------- dimension pictures ---------- */
+// Small labelled drawings that show what each dimension field means. Letters on the drawing match the legend under it.
+const fx = {
+  svg: (w, h, body) => '<svg viewBox="0 0 ' + w + " " + h + '" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' + body + "</svg>",
+  poly: (pts, c) => '<polygon points="' + pts.map(p => p.map(n => +n.toFixed(1)).join(",")).join(" ") + '" class="' + c + '"/>',
+  rect: (x, y, w, h, c) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" class="' + c + '"/>',
+  line: (x1, y1, x2, y2, c) => '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" class="' + c + '"/>',
+  text: (x, y, t, c, anchor) => '<text x="' + x + '" y="' + y + '" class="' + (c || "lb") + '" text-anchor="' + (anchor || "middle") + '" dominant-baseline="middle">' + t + "</text>",
+  // Prism drawn in oblique view: front face w × h at (x, y), receding by (dx, dy).
+  box(x, y, w, h, dx, dy, c) {
+    c = c || {};
+    return fx.poly([[x, y], [x + dx, y - dy], [x + w + dx, y - dy], [x + w, y]], c.t || "t") + fx.poly([[x + w, y], [x + w + dx, y - dy], [x + w + dx, y + h - dy], [x + w, y + h]], c.s || "s") + fx.rect(x, y, w, h, c.f || "f");
+  },
+  // Dimension line with arrowheads and a label; off moves the label from the middle.
+  dim(x1, y1, x2, y2, label, off) {
+    const a = Math.atan2(y2 - y1, x2 - x1), c = Math.cos(a), s = Math.sin(a), L = 6, W = 2.6;
+    const head = (x, y, d) => fx.poly([[x, y], [x - d * L * c - W * s, y - d * L * s + W * c], [x - d * L * c + W * s, y - d * L * s - W * c]], "ah");
+    off = off || [0, 0];
+    return fx.line(x1, y1, x2, y2, "dm") + head(x2, y2, 1) + head(x1, y1, -1) + (label ? fx.text((x1 + x2) / 2 + off[0], (y1 + y2) / 2 + off[1], label) : "");
+  },
+  ext: (x1, y1, x2, y2) => fx.line(x1, y1, x2, y2, "ex"),
+  ground(x1, x2, y) { let s = fx.line(x1, y, x2, y, "gl"); for (let x = x1 + 4; x < x2; x += 9) s += fx.line(x, y + 1, x - 6, y + 7, "gt"); return s; },
+  legend: (items, note) => '<dl class="legend">' + items.map(([k, v]) => "<div><dt>" + k + "</dt><dd>" + v + "</dd></div>").join("") + "</dl>" + (note ? '<p class="fignote">' + note + "</p>" : "")
+};
+
+const FIG = {
+  /* ----- concrete members ----- */
+  footing() {
+    const b = fx.box(50, 118, 190, 32, 60, 40) + fx.box(160, 50, 30, 50, 18, 12, { f: "ghf", t: "ghf", s: "ghf" });
+    const d = fx.ext(50, 152, 50, 170) + fx.ext(240, 152, 240, 170) + fx.dim(50, 166, 240, 166, "L", [0, -9]) + fx.dim(250, 157, 310, 117, "W", [10, 6]) + fx.ext(46, 118, 30, 118) + fx.ext(46, 150, 30, 150) + fx.dim(34, 118, 34, 150, "t", [-10, 0]) + fx.text(200, 44, "column (not in this row)", "nt", "start");
+    return fx.svg(320, 182, b + d) + fx.legend([["L", "Length or height (m), footing length"], ["W", "Width (m), footing width"], ["t", "Thickness or depth (m)"], ["Count", "number of identical footings"]]);
+  },
+  column() {
+    const b = fx.rect(60, 170, 200, 6, "ghf") + fx.rect(60, 28, 200, 12, "ghf") + fx.box(130, 40, 46, 130, 34, 22);
+    const d = fx.ext(126, 40, 102, 40) + fx.ext(126, 170, 102, 170) + fx.dim(108, 40, 108, 170, "H", [-11, 0]) + fx.dim(130, 188, 176, 188, "b", [0, -9]) + fx.dim(186, 182, 220, 160, "h", [10, 6]) + fx.text(285, 22, "beam or slab", "nt", "end") + fx.text(285, 186, "footing / floor", "nt", "end");
+    return fx.svg(320, 200, b + d) + fx.legend([["H", "Length or height (m), column height"], ["b", "Width (m)"], ["h", "Thickness or depth (m)"], ["Count", "number of identical columns"]], "Take the height the way your plans give it, for example top of footing to the underside of the beam.");
+  },
+  beam() {
+    const b = fx.rect(26, 40, 34, 140, "ghf") + fx.rect(260, 40, 34, 140, "ghf") + fx.box(60, 72, 200, 44, 26, 16);
+    const d = fx.ext(60, 118, 60, 140) + fx.ext(260, 118, 260, 140) + fx.dim(60, 134, 260, 134, "L", [0, -10]) + fx.dim(300, 56, 300, 100, "h", [11, 0]) + fx.dim(58, 64, 82, 49, "b", [-9, -7]) + fx.text(43, 194, "support", "nt") + fx.text(277, 194, "support", "nt");
+    return fx.svg(320, 202, b + d) + fx.legend([["L", "Length or height (m), beam length"], ["b", "Width (m)"], ["h", "Thickness or depth (m), beam depth"], ["Count", "number of identical beams"]], "If the slab is estimated in its own row, take h below the slab so the overlap is not counted twice.");
+  },
+  slab() {
+    const b = fx.box(40, 132, 190, 14, 64, 56);
+    const d = fx.ext(40, 148, 40, 166) + fx.ext(230, 148, 230, 166) + fx.dim(40, 162, 230, 162, "L", [0, -10]) + fx.dim(242, 152, 306, 96, "W", [12, 6]) + fx.ext(36, 132, 18, 132) + fx.ext(36, 146, 18, 146) + fx.dim(24, 132, 24, 146, "t", [-10, 0]);
+    return fx.svg(320, 176, b + d) + fx.legend([["L", "Length or height (m), slab length"], ["W", "Width (m), slab width"], ["t", "Thickness or depth (m), slab thickness"], ["Count", "number of identical panels"]], "For a suspended slab with beams counted separately, measure between beam faces.");
+  },
+  wall() {
+    const b = fx.box(40, 46, 210, 120, 16, 11);
+    const d = fx.ext(40, 168, 40, 188) + fx.ext(250, 168, 250, 188) + fx.dim(40, 184, 250, 184, "L", [0, -10]) + fx.ext(36, 46, 14, 46) + fx.ext(36, 166, 14, 166) + fx.dim(20, 46, 20, 166, "H", [-10, 0]) + fx.dim(252, 38, 268, 27, "t", [10, -6]);
+    return fx.svg(320, 196, b + d) + fx.legend([["L", "Length or height (m), wall length"], ["H", "Width (m), enter the wall height here"], ["t", "Thickness or depth (m), wall thickness"], ["Count", "number of identical walls"]]);
+  },
+  stair() {
+    const pts = [[40, 170]]; let x = 40, y = 170;
+    for (let i = 0; i < 6; i++) { y -= 18; pts.push([x, y]); x += 34; pts.push([x, y]); }
+    pts.pop(); pts.push([x - 34 + 84, y]); pts.push([x - 34 + 84, y + 16]); pts.push([214, y + 16]);
+    const b = fx.poly(pts, "f") + fx.ground(20, 300, 170);
+    const d = fx.dim(28, 152, 28, 170, "R", [-10, 0]) + fx.dim(74, 125, 108, 125, "T", [0, -9]) + fx.dim(150, 112, 142.6, 97.7, "", [0, 0]) + fx.text(158, 116, "waist", "lb", "start") + fx.text(260, 46, "landing", "nt") + fx.text(170, 186, "stair width runs into the page", "nt");
+    return fx.svg(320, 194, b + d) + fx.legend([["R", "Riser R (m)"], ["T", "Tread T (m)"], ["waist", "Waist slab thickness (m), measured square to the slope"], ["", "Number of risers, and the Stair width (m) across the steps"]]);
+  },
+  member() {
+    const b = fx.box(60, 72, 190, 44, 40, 26);
+    const d = fx.ext(60, 118, 60, 138) + fx.ext(250, 118, 250, 138) + fx.dim(60, 134, 250, 134, "L", [0, -10]) + fx.dim(262, 112, 302, 86, "W", [12, 6]) + fx.ext(56, 72, 36, 72) + fx.ext(56, 116, 36, 116) + fx.dim(42, 72, 42, 116, "t", [-10, 0]);
+    return fx.svg(320, 148, b + d) + fx.legend([["L", "Length or height (m)"], ["W", "Width (m)"], ["t", "Thickness or depth (m)"]], "Name the member with a word such as footing, column, beam, slab, wall or stairs to see its own picture. Or type the volume in Direct volume m³.");
+  },
+
+  /* ----- formwork ----- */
+  fwColumn() {
+    const b = fx.rect(60, 170, 200, 6, "ghf") + fx.box(130, 40, 46, 130, 34, 22, { f: "hl", s: "hl" });
+    const d = fx.ext(126, 40, 102, 40) + fx.ext(126, 170, 102, 170) + fx.dim(108, 40, 108, 170, "H", [-11, 0]) + fx.dim(130, 188, 176, 188, "b", [0, -9]) + fx.dim(186, 182, 220, 160, "h", [10, 6]) + fx.text(232, 70, "formed on", "nt", "start") + fx.text(232, 84, "all 4 sides", "nt", "start");
+    return fx.svg(320, 200, b + d) + fx.legend([["b", "Width b or B (m)"], ["h", "Depth h or thickness t (m)"], ["H", "Length or height (m), column height"], ["Area", "Count × 2 × (b + h) × H"]]);
+  },
+  fwBeam() {
+    const b = fx.rect(20, 40, 280, 18, "ghf") + fx.rect(130, 58, 60, 92, "f") + fx.line(130, 58, 130, 150, "fm") + fx.line(190, 58, 190, 150, "fm") + fx.line(130, 150, 190, 150, "fm");
+    const d = fx.ext(130, 152, 130, 172) + fx.ext(190, 152, 190, 172) + fx.dim(130, 166, 190, 166, "b", [0, -9]) + fx.ext(192, 40, 222, 40) + fx.ext(192, 150, 222, 150) + fx.dim(216, 40, 216, 150, "h", [11, 0]) + fx.ext(128, 40, 96, 40) + fx.ext(128, 58, 96, 58) + fx.dim(102, 40, 102, 58, "ts", [-13, 0]) + fx.text(24, 32, "slab", "nt", "start") + fx.text(234, 126, "formed: 2 sides", "nt", "start") + fx.text(234, 140, "and the bottom", "nt", "start");
+    return fx.svg(320, 182, b + d) + fx.legend([["b", "Width b or B (m)"], ["h", "Depth h or thickness t (m), top of slab to beam bottom"], ["ts", "Slab thickness deducted, beams (m)"], ["L", "Length or height (m), along the beam"], ["Area", "Count × (2 × (h − ts) + b) × L"]], "Cross-section through the beam.");
+  },
+  fwSlab() {
+    const b = fx.rect(30, 26, 260, 14, "ghf") + fx.rect(30, 150, 260, 14, "ghf") + fx.rect(30, 40, 14, 110, "ghf") + fx.rect(276, 40, 14, 110, "ghf") + fx.rect(44, 40, 232, 110, "hl");
+    const d = fx.dim(44, 178, 276, 178, "L", [0, -9]) + fx.ext(44, 166, 44, 184) + fx.ext(276, 166, 276, 184) + fx.dim(304, 40, 304, 150, "b", [10, 0]) + fx.ext(292, 40, 310, 40) + fx.ext(292, 150, 310, 150) + fx.text(160, 95, "slab underside (soffit)", "nt") + fx.text(160, 18, "beams around the panel", "nt");
+    return fx.svg(320, 190, b + d) + fx.legend([["b", "Width b or B (m), between beam sides"], ["L", "Length or height (m), between beam sides"], ["Area", "Count × b × L"]], "Plan view, looking up at the slab.");
+  },
+  fwFooting() {
+    const b = fx.box(50, 118, 190, 32, 60, 40, { f: "hl", s: "hl" });
+    const d = fx.ext(50, 152, 50, 170) + fx.ext(240, 152, 240, 170) + fx.dim(50, 166, 240, 166, "B", [0, -9]) + fx.dim(250, 157, 310, 117, "L", [10, 6]) + fx.ext(46, 118, 30, 118) + fx.ext(46, 150, 30, 150) + fx.dim(34, 118, 34, 150, "t", [-10, 0]) + fx.text(160, 60, "formed around the 4 sides", "nt");
+    return fx.svg(320, 182, b + d) + fx.legend([["B", "Width b or B (m)"], ["L", "Length or height (m)"], ["t", "Depth h or thickness t (m), footing thickness"], ["Area", "Count × 2 × (B + L) × t"]]);
+  },
+  fwTieBeam() {
+    const b = fx.ground(20, 300, 140) + fx.rect(130, 70, 60, 74, "f") + fx.line(130, 70, 130, 140, "fm") + fx.line(190, 70, 190, 140, "fm");
+    const d = fx.dim(130, 160, 190, 160, "b", [0, -9]) + fx.ext(130, 146, 130, 166) + fx.ext(190, 146, 190, 166) + fx.ext(192, 70, 222, 70) + fx.ext(192, 140, 222, 140) + fx.dim(216, 70, 216, 140, "h", [11, 0]) + fx.text(250, 96, "formed:", "nt", "start") + fx.text(250, 110, "2 sides only", "nt", "start") + fx.text(40, 128, "soil", "nt", "start");
+    return fx.svg(320, 172, b + d) + fx.legend([["h", "Depth h or thickness t (m)"], ["L", "Length or height (m), along the tie beam"], ["b", "Width b or B (m), not used in the area"], ["Area", "Count × 2 × h × L"]], "Cross-section. The bottom rests on soil, so only the sides are formed.");
+  },
+  fwOther() { return '<p class="fignote">For stairs or other shapes, type the contact area in Direct area m².</p>'; },
+
+  /* ----- sheet sections ----- */
+  excavation() {
+    const b = fx.rect(60, 50, 200, 120, "pit") + fx.ground(10, 60, 50) + fx.ground(260, 310, 50) + fx.rect(90, 156, 140, 12, "grv") + fx.rect(90, 134, 140, 22, "f") + fx.rect(146, 22, 28, 112, "ghf");
+    const d = fx.dim(146, 14, 174, 14, "b", [0, -8]) + fx.ext(262, 50, 296, 50) + fx.ext(232, 156, 296, 156) + fx.dim(290, 50, 290, 156, "D", [11, 0]) + fx.ext(88, 134, 70, 134) + fx.ext(88, 156, 70, 156) + fx.dim(76, 134, 76, 156, "t", [-9, 0]) + fx.ext(232, 168, 262, 168) + fx.dim(256, 156, 256, 168, "g", [10, 0]) + fx.ext(90, 170, 90, 192) + fx.ext(230, 170, 230, 192) + fx.dim(90, 186, 230, 186, "B", [0, -9]) + fx.text(20, 40, "grade", "nt", "start") + fx.text(160, 98, "backfill", "nt") + fx.text(190, 30, "column", "nt", "start");
+    return fx.svg(320, 198, b + d) + fx.legend([["B", "B (m), footing width"], ["L", "L (m), footing length, into the page"], ["t", "Footing thickness t (m)"], ["D", "Depth, grade to footing bottom (m)"], ["g", "Gravel bed thickness (m)"], ["b", "Column b (m), and Column h (m) into the page"]], "Section through one footing. Enter a tie-beam trench as one row the same way.");
+  },
+  fill() {
+    const b = fx.rect(30, 60, 260, 12, "f") + fx.rect(30, 72, 260, 16, "grv") + fx.rect(30, 88, 260, 36, "fil") + fx.ground(10, 310, 124);
+    const d = fx.ext(292, 72, 312, 72) + fx.ext(292, 88, 312, 88) + fx.dim(304, 72, 304, 88, "g", [-10, 0]) + fx.ext(292, 124, 312, 124) + fx.dim(304, 88, 304, 124, "f", [-10, 0]) + fx.text(40, 52, "slab on fill", "nt", "start") + fx.text(40, 80, "gravel bed", "nt", "start") + fx.text(40, 106, "earth fill", "nt", "start") + fx.text(40, 142, "natural ground", "nt", "start");
+    return fx.svg(320, 152, b + d) + fx.legend([["Area", "Area m², the slab area on fill (from the plan)"], ["g", "Gravel bed thickness (m)"], ["f", "Earth fill depth (m)"]], "Soil poisoning is applied over the same area.");
+  },
+  debris() {
+    const b = fx.box(60, 80, 180, 60, 34, 22);
+    const d = fx.ext(60, 142, 60, 162) + fx.ext(240, 142, 240, 162) + fx.dim(60, 158, 240, 158, "L", [0, -9]) + fx.ext(56, 80, 36, 80) + fx.ext(56, 140, 36, 140) + fx.dim(42, 80, 42, 140, "H", [-10, 0]) + fx.dim(250, 136, 284, 114, "T", [10, 6]);
+    return fx.svg(320, 170, b + d) + fx.legend([["L", "Length m"], ["H", "Height / width m"], ["T", "Thickness m"]], "The bulking factor converts the solid volume to the loose volume to haul.");
+  },
+  chbWall() {
+    let b = fx.rect(30, 30, 260, 130, "chb");
+    for (let y = 43; y < 160; y += 13) b += fx.line(30, y, 290, y, "cj");
+    b += fx.rect(176, 56, 70, 52, "open") + fx.text(211, 82, "opening", "nt");
+    for (let x = 56; x < 290; x += 52) b += fx.line(x, 30, x, 160, "vb");
+    const d = fx.dim(30, 178, 290, 178, "Length", [0, -10]) + fx.ext(30, 162, 30, 184) + fx.ext(290, 162, 290, 184) + fx.dim(16, 30, 16, 160, "Height", [0, 0]).replace(/<text[^>]*>Height<\/text>/, "") + fx.text(8, 95, "H", "lb") + fx.dim(56, 20, 108, 20, "s", [0, -8]) + fx.ext(56, 22, 56, 30) + fx.ext(108, 22, 108, 30) + fx.dim(302, 121, 302, 160, "n", [9, 0]) + fx.line(30, 121, 290, 121, "hb");
+    return fx.svg(320, 188, b + d) + fx.legend([["Length", "Length (m) of the wall"], ["H", "Height (m) of the wall"], ["opening", "Openings m², total door and window area in this wall"], ["s", "Vertical bar spacing mm"], ["n", "Horizontal bars every n courses (one course = one block, 0.20 m)"]], "Faces plastered: 0, 1 or 2 sides of the wall.");
+  },
+  rebarList() {
+    const b = fx.rect(30, 50, 210, 56, "ghf") + fx.line(36, 60, 234, 60, "bar") + fx.line(36, 96, 234, 96, "bar") + fx.line(36, 60, 36, 74, "bar") + fx.line(234, 60, 234, 74, "bar") + fx.rect(262, 50, 38, 56, "f");
+    let dots = ""; for (const [x, y] of [[270, 58], [292, 58], [270, 98], [281, 98], [292, 98]]) dots += '<circle cx="' + x + '" cy="' + y + '" r="3.2" class="dot"/>';
+    const d = fx.dim(36, 30, 234, 30, "Cut length", [0, -9]) + fx.ext(36, 32, 36, 58) + fx.ext(234, 32, 234, 58) + fx.text(135, 122, "elevation of one member", "nt") + fx.text(281, 122, "section", "nt");
+    return fx.svg(320, 132, b + dots + d) + fx.legend([["Cut length", "Cut length (m) of one bar, hooks and laps included"], ["•", "Bars per member: count the bars of this mark in one member"], ["", "No. of members with this bar; Commercial length (m) is the stock length to cut from (6, 7.5, 9 or 12 m)"]]);
+  },
+  footingMat() {
+    let b = fx.rect(80, 30, 160, 140, "ghf");
+    for (let i = 0; i < 6; i++) { const y = 42 + i * 23.2; b += fx.line(92, y, 228, y, "bar"); }
+    for (let i = 0; i < 6; i++) { const x = 92 + i * 27.2; b += fx.line(x, 42, x, 158, "bar2"); }
+    const d = fx.dim(80, 186, 240, 186, "Width", [0, -10]) + fx.ext(80, 172, 80, 192) + fx.ext(240, 172, 240, 192) + fx.dim(80, 22, 92, 22, "", [0, 0]) + fx.text(70, 22, "c", "lb") + fx.dim(256, 42, 256, 65.2, "s", [10, 0]) + fx.ext(230, 42, 262, 42) + fx.ext(230, 65.2, 262, 65.2);
+    return fx.svg(320, 196, b + d) + fx.legend([["Width", "Footing width in the bar direction (m)"], ["s", "Bar spacing (m)"], ["c", "Cover against soil (m)"]], "Plan of the footing. Also enter the bar diameter and whether the bar ends are hooked.");
+  },
+  slabBars() {
+    let b = fx.rect(20, 30, 280, 16, "ghf") + fx.rect(20, 154, 280, 16, "ghf") + fx.rect(60, 46, 200, 108, "slb");
+    for (let x = 76; x < 260; x += 22) b += fx.line(x, 34, x, 166, "bar");
+    const d = fx.dim(296, 38, 296, 162, "Span", [-1, 0]).replace(/<text[^>]*>Span<\/text>/, "") + fx.text(306, 100, "S", "lb") + fx.dim(60, 186, 260, 186, "P", [0, -10]) + fx.ext(60, 156, 60, 192) + fx.ext(260, 156, 260, 192) + fx.dim(76, 16, 98, 16, "s", [0, -8]) + fx.ext(76, 18, 76, 30) + fx.ext(98, 18, 98, 30) + fx.dim(40, 30, 40, 46, "", [0, 0]) + fx.text(30, 38, "e", "lb") + fx.text(160, 100, "slab panel", "nt") + fx.text(160, 22, "beam", "nt");
+    return fx.svg(320, 196, b + d) + fx.legend([["S", "Span the bars run across, beam centers (m)"], ["P", "Panel length the bars are spaced along (m)"], ["s", "Bar spacing (m)"], ["e", "Embedment each end (m), into the support"]], "Plan view of one slab panel.");
+  },
+  colHoops() {
+    let b = fx.rect(30, 14, 120, 26, "ghf") + fx.rect(30, 170, 120, 22, "ghf") + fx.rect(70, 40, 40, 130, "f");
+    for (let y = 44; y < 72; y += 5) b += fx.line(72, y, 108, y, "hp");
+    for (let y = 142; y < 168; y += 5) b += fx.line(72, y, 108, y, "hp");
+    for (let y = 82; y < 136; y += 11) b += fx.line(72, y, 108, y, "hp");
+    b += fx.rect(196, 54, 92, 92, "f") + fx.rect(206, 64, 72, 72, "hoop") + fx.line(242, 64, 242, 136, "hoop");
+    for (const [x, y] of [[211, 69], [242, 69], [273, 69], [211, 131], [242, 131], [273, 131], [211, 100], [273, 100]]) b += '<circle cx="' + x + '" cy="' + y + '" r="3" class="dot"/>';
+    const d = fx.dim(20, 40, 20, 170, "", [0, 0]) + fx.text(12, 105, "Hc", "lb") + fx.dim(160, 14, 160, 40, "", [0, 0]) + fx.text(170, 27, "J", "lb", "start") + fx.dim(196, 190, 288, 190, "b", [0, -8]) + fx.dim(302, 54, 302, 146, "h", [9, 0]) + fx.dim(211, 44, 242, 44, "hx", [0, -8]) + fx.dim(196, 156, 206, 156, "", [0, 0]) + fx.text(212, 157, "cover", "lb", "start") + fx.text(90, 8, "beam", "nt") + fx.text(242, 22, "section", "nt");
+    return fx.svg(320, 196, b + d) + fx.legend([["Hc", "Clear height mm, between beams or slab"], ["J", "Joint (beam) depth mm"], ["b, h", "b mm and h mm of the column"], ["hx", "hx mm, largest spacing of tied bars or crosstie legs"], ["cover", "Cover mm to the hoop"]], "Hoops are closer near both ends, as required for special moment frames.");
+  },
+  beamHoops() {
+    let b = fx.rect(14, 30, 26, 130, "ghf") + fx.rect(206, 30, 26, 130, "ghf") + fx.rect(40, 60, 166, 46, "f");
+    for (let x = 44; x < 84; x += 6) b += fx.line(x, 62, x, 104, "hp");
+    for (let x = 164; x < 204; x += 6) b += fx.line(x, 62, x, 104, "hp");
+    for (let x = 94; x < 160; x += 13) b += fx.line(x, 62, x, 104, "hp");
+    b += fx.rect(256, 50, 44, 70, "f") + fx.rect(262, 56, 32, 58, "hoop");
+    for (const [x, y] of [[266, 60], [290, 60], [266, 110], [278, 110], [290, 110]]) b += '<circle cx="' + x + '" cy="' + y + '" r="2.8" class="dot"/>';
+    const d = fx.dim(40, 128, 206, 128, "Clear span", [0, -9]) + fx.ext(40, 108, 40, 134) + fx.ext(206, 108, 206, 134) + fx.dim(256, 136, 300, 136, "b", [0, -8]) + fx.dim(310, 50, 310, 120, "h", [-1, 0]).replace(/<text[^>]*>h<\/text>/, "") + fx.text(316, 84, "h", "lb") + fx.dim(246, 50, 246, 110, "", [0, 0]) + fx.text(238, 80, "d", "lb") + fx.text(278, 38, "section", "nt") + fx.text(27, 172, "column", "nt");
+    return fx.svg(320, 180, b + d) + fx.legend([["Clear span", "Clear span mm, face to face of supports"], ["b, h", "b mm and h mm of the beam"], ["d", "Effective depth d mm, to the center of the bottom bars (blank = h − 60)"]], "Hoops are closer within 2h of each support.");
+  },
+  roof() {
+    const b = fx.poly([[24, 150], [140, 72], [140, 78], [30, 154]], "f") + fx.line(18, 150, 150, 150, "gh") + fx.line(140, 72, 140, 150, "gh");
+    let p = fx.rect(178, 30, 128, 120, "slb");
+    for (let y = 46; y < 150; y += 18) p += fx.line(178, y, 306, y, "pur");
+    for (let x = 194; x < 306; x += 22) p += fx.line(x, 30, x, 150, "sht");
+    const d = fx.dim(24, 168, 140, 168, "Run", [0, -9]) + fx.ext(24, 152, 24, 174) + fx.ext(140, 152, 140, 174) + fx.line(40, 140, 64, 140, "dm") + fx.line(64, 140, 64, 124, "dm") + fx.text(52, 132, "", "lb") + fx.text(70, 132, "1", "lb", "start") + fx.text(52, 147, "p", "lb") + fx.dim(178, 166, 306, 166, "E", [0, -9]) + fx.dim(316, 46, 316, 64, "", [0, 0]) + fx.text(300, 55, "ps", "lb", "end") + fx.dim(194, 18, 216, 18, "w", [0, -8]) + fx.text(82, 62, "profile", "nt") + fx.text(242, 158, "gutter side", "nt") + fx.text(242, 24, "ridge", "nt");
+    return fx.svg(320, 178, b + p + d) + fx.legend([["E", "Eave (gutter) length m"], ["Run", "Plan run m, eave to ridge measured flat on the plan"], ["p : 1", "Pitch: run per 1 rise (3 means 1 up for every 3 across)"], ["w", "Sheet effective width m, after side laps"], ["ps", "Purlin spacing m"]], "Profile of the roof plane at left, plan at right.");
+  },
+  ceiling() {
+    let b = fx.rect(40, 30, 240, 130, "hl");
+    for (let x = 64; x < 280; x += 24) b += fx.line(x, 30, x, 160, "cj");
+    for (let y = 62; y < 160; y += 32) b += fx.line(40, y, 280, y, "cj");
+    const d = fx.dim(40, 178, 280, 178, "L", [0, -9]) + fx.ext(40, 162, 40, 184) + fx.ext(280, 162, 280, 184) + fx.dim(296, 30, 296, 160, "W", [10, 0]) + fx.ext(282, 30, 302, 30) + fx.ext(282, 160, 302, 160) + fx.text(160, 95, "room ceiling, plan", "nt");
+    return fx.svg(320, 188, b + d) + fx.legend([["L", "Length m of the room"], ["W", "Width m of the room"]]);
+  },
+  partition() {
+    let b = fx.rect(30, 30, 260, 130, "hl");
+    for (let x = 30; x <= 290; x += 26) b += fx.line(x, 30, x, 160, "vb");
+    b += fx.rect(186, 62, 52, 98, "open");
+    const d = fx.dim(30, 178, 290, 178, "L", [0, -9]) + fx.ext(30, 162, 30, 184) + fx.ext(290, 162, 290, 184) + fx.dim(16, 30, 16, 160, "H", [-1, 0]).replace(/<text[^>]*>H<\/text>/, "") + fx.text(8, 95, "H", "lb") + fx.dim(186, 50, 238, 50, "ow", [0, -8]) + fx.dim(250, 62, 250, 160, "oh", [11, 0]) + fx.dim(30, 20, 56, 20, "s", [0, -8]);
+    return fx.svg(320, 188, b + d) + fx.legend([["L", "Length m"], ["H", "Height m"], ["ow × oh", "Opening width m × Opening height m, and the No. of openings"], ["s", "Stud spacing m"]], "Faces boarded: 1 or 2 sides.");
+  },
+  cladding() {
+    let b = fx.rect(30, 26, 260, 140, "hl");
+    for (let x = 30; x <= 290; x += 52) b += fx.line(x, 26, x, 166, "cj");
+    for (let y = 26; y <= 166; y += 35) b += fx.line(30, y, 290, y, "cj");
+    const d = fx.dim(30, 182, 82, 182, "pw", [0, -9]) + fx.dim(302, 26, 302, 61, "ph", [-1, 0]).replace(/<text[^>]*>ph<\/text>/, "") + fx.text(312, 44, "ph", "lb", "end") + fx.text(160, 100, "net area of the facade", "nt");
+    return fx.svg(320, 190, b + d) + fx.legend([["pw × ph", "Panel width m × Panel height m"], ["Net area", "Net area m², facade less openings"]]);
+  },
+  tiles() {
+    let b = fx.rect(30, 30, 150, 120, "slb");
+    for (let x = 30; x <= 180; x += 25) b += fx.line(x, 30, x, 150, "cj");
+    for (let y = 30; y <= 150; y += 25) b += fx.line(30, y, 180, y, "cj");
+    b += fx.rect(210, 70, 90, 8, "tile") + fx.rect(210, 78, 90, 12, "grv") + fx.rect(210, 90, 90, 22, "f");
+    const d = fx.dim(30, 166, 55, 166, "ts", [0, -8]) + fx.text(105, 180, "net area, floor or wall", "nt") + fx.ext(302, 78, 316, 78) + fx.ext(302, 90, 316, 90) + fx.dim(312, 78, 312, 90, "", [0, 0]) + fx.text(304, 64, "bed", "lb", "end") + fx.text(255, 58, "section", "nt") + fx.text(255, 124, "slab or wall", "nt");
+    return fx.svg(320, 190, b + d) + fx.legend([["Net area", "Net area m²: floor length × width, or wall perimeter × tile height, less openings"], ["ts", "Tile size (m)"], ["bed", "Mortar bed thickness mm"]]);
+  },
+  paint() {
+    const b = fx.rect(30, 30, 260, 130, "hl") + fx.rect(60, 70, 60, 90, "open") + fx.rect(176, 62, 80, 52, "open");
+    const d = fx.text(90, 118, "door", "nt") + fx.text(216, 90, "window", "nt") + fx.text(160, 46, "net area = wall area − doors − windows", "nt");
+    return fx.svg(320, 188, b + d) + fx.legend([["Net area", "Net area m² of the surface; count each painted face"]], "Do the same for ceilings, wood and metal surfaces.");
+  },
+  septic() {
+    let b = fx.rect(52, 22, 176, 104, "f") + fx.rect(60, 30, 160, 88, "open") + fx.rect(163, 30, 8, 88, "f") + fx.rect(163, 66, 8, 16, "open");
+    b += fx.line(14, 58, 52, 58, "bar") + fx.line(228, 70, 300, 70, "bar") + fx.text(18, 48, "inlet", "nt", "start") + fx.text(298, 60, "outlet", "nt", "end") + fx.text(112, 74, "1st chamber", "nt") + fx.text(195, 74, "2nd", "nt") + fx.text(140, 12, "plan", "nt");
+    b += fx.rect(52, 158, 176, 8, "f") + fx.rect(52, 236, 176, 8, "f") + fx.rect(52, 166, 8, 70, "f") + fx.rect(220, 166, 8, 70, "f") + fx.rect(60, 180, 160, 56, "wtr") + fx.rect(163, 166, 8, 60, "f") + fx.line(60, 180, 220, 180, "dm") + fx.text(140, 150, "section", "nt");
+    const d = fx.dim(60, 140, 220, 140, "L", [0, -9]) + fx.ext(60, 120, 60, 146) + fx.ext(220, 120, 220, 146) + fx.dim(244, 30, 244, 118, "W", [10, 0]) + fx.ext(230, 30, 250, 30) + fx.ext(230, 118, 250, 118) + fx.dim(260, 166, 260, 236, "H", [10, 0]) + fx.ext(230, 166, 266, 166) + fx.ext(230, 236, 266, 236) + fx.dim(36, 180, 36, 236, "d", [-10, 0]) + fx.ext(38, 180, 58, 180) + fx.ext(38, 236, 58, 236) + fx.text(112, 210, "liquid", "nt") + fx.text(296, 248, "slabs 100 mm", "nt", "end") + fx.text(14, 160, "CHB 150", "nt", "start");
+    return fx.svg(320, 254, b + d) + fx.legend([["W", "Inside width m"], ["L", "Inside length m; the baffle sits at about two-thirds of L"], ["d", "Liquid depth m"], ["H", "Inside clear height m (liquid depth + 0.30 m)"]], "You enter only the persons served; the app sizes W, L, d and H, then counts the CHB, mortar, plaster, slab concrete and bars.");
+  },
+  doors() {
+    const b = fx.rect(50, 40, 70, 130, "f") + '<circle cx="110" cy="108" r="3" class="dot"/>' + fx.rect(180, 60, 110, 70, "hl") + fx.line(235, 60, 235, 130, "cj") + fx.ground(20, 150, 170);
+    const d = fx.dim(50, 30, 120, 30, "W", [0, -8]) + fx.dim(36, 40, 36, 170, "H", [-10, 0]) + fx.dim(180, 46, 290, 46, "W", [0, -8]) + fx.dim(302, 60, 302, 130, "H", [9, 0]) + fx.text(85, 186, "door", "nt") + fx.text(235, 146, "window", "nt");
+    return fx.svg(320, 194, b + d) + fx.legend([["W", "Width m, from the door and window schedule"], ["H", "Height m"], ["Qty", "number of identical units"]]);
+  }
+};
+
+// Which drawing a row shows: from the member name (Concrete) or the Type chosen (Formwork).
+const ROW_FIG = {
+  Concrete(r) {
+    const n = String(val("Concrete", r, 2) || "").toLowerCase();
+    if (/stair/.test(n)) return "stair";
+    if (/tie.?beam|grade.?beam|beam|girder|lintel/.test(n)) return "beam";
+    if (/footing|ftg|pile.?cap|\bmat\b/.test(n)) return "footing";
+    if (/column|pedestal|\bcol\b|post/.test(n)) return "column";
+    if (/slab|floor|deck|pavement|apron|sidewalk/.test(n)) return "slab";
+    if (/wall|retaining|parapet/.test(n)) return "wall";
+    return "member";
+  },
+  Formwork(r) {
+    const t = String(val("Formwork", r, 3) || "");
+    return { Column: "fwColumn", Beam: "fwBeam", "Slab soffit": "fwSlab", "Footing sides": "fwFooting", "Tie beam": "fwTieBeam", Other: "fwOther" }[t] || "fwOther";
+  }
+};
+// Section drawings, keyed by sheet and the row of the table head or of the calculator heading.
+const SECTION_FIG = {
+  "Earthworks:5": "excavation", "Earthworks:22": "fill", "Earthworks:33": "debris", "Concrete:39": "stair", "Masonry:5": "chbWall",
+  "Rebar:5": "rebarList", "Rebar:61": "footingMat", "Rebar:70": "slabBars", "Seismic:5": "colHoops", "Seismic:20": "beamHoops",
+  "Roofing:5": "roof", "DryWorks:5": "ceiling", "DryWorks:17": "ceiling", "DryWorks:27": "partition", "DryWorks:39": "cladding",
+  "Tiles:5": "tiles", "Painting:5": "paint", "DoorsWindows:5": "doors", "Plumbing:62": "septic"
+};
+function sectionFig(key) {
+  const d = el("details", "figbox"); d.open = true;
+  d.append(el("summary", null, "What to measure"));
+  const f = el("figure", "fig"); f.innerHTML = FIG[key](); d.append(f); return d;
+}
+function rowFig(sheet, r) {
+  const f = el("figure", "fig"); let kind = null;
+  onRefresh(() => { const k = ROW_FIG[sheet](r); if (k !== kind) { kind = k; f.innerHTML = FIG[k](); } });
+  return f;
+}
+
+/* ---------- summary, estimates ---------- */
+function renderSummary(root) {
+  root.append(el("h1", "title", "Cost summary"));
+  const hero = el("div", "hero"), big = el("div", "big"), bb = el("b"), tiles = el("div", "tiles"), bar = el("div", "bar"), leg = el("div", "legend");
+  big.append(el("small", null, "Total project cost, VAT included"), bb);
+  const T = [["Direct cost", 12], ["Per m² of floor", 22], ["Contract time, days", 27]].map(([l, r]) => { const d = el("div"), b = el("b"); d.append(el("small", null, l), b); tiles.append(d); return [b, r]; });
+  const parts = [["Materials", 9, "#f2c94c"], ["Labor", 10, "#7fb7ff"], ["Equipment", 11, "#9be0b0"], ["Overhead", 13, "#f5a57a"], ["Profit", 14, "#d7b3ff"], ["VAT", 18, "#c9d2e3"]];
+  const segs = parts.map(([l, r, c]) => { const i = el("i"); i.style.background = c; bar.append(i); const s = el("span"); s.style.setProperty("--c", c); leg.append(s); return [i, s, l, r]; });
+  hero.append(big, tiles, bar, leg); root.append(hero);
+  const pill = el("div", "pill"); root.append(pill);
+  onRefresh(() => {
+    const tot = val("Summary", 19, 4) || 0; bb.textContent = "₱" + tot.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    for (const [b, r] of T) { const v = val("Summary", r, 4) || 0; b.textContent = r === 27 ? v.toLocaleString("en-US") : peso(v); }
+    for (const [i, s, l, r] of segs) { const v = (val("Summary", r, 4) || 0) + (r === 13 ? (val("Summary", 15, 4) || 0) + (val("Summary", 16, 4) || 0) : 0); i.style.flex = tot > 0 ? String(v / tot) : "0"; s.textContent = l + " " + peso(v); }
+    const np = val("Summary", 39, 4) || 0, nl = val("Summary", 40, 4) || 0; pill.textContent = "";
+    pill.className = "pill " + (np + nl ? "warn" : "good");
+    if (np + nl) { pill.append(document.createTextNode("Total is understated: ")); if (np) { const a = el("a", null, np + " material" + (np > 1 ? "s have" : " has") + " a quantity but no price"); a.href = "#s-prices"; pill.append(a); } if (np && nl) pill.append(document.createTextNode(" and ")); if (nl) { const a = el("a", null, nl + " labor item" + (nl > 1 ? "s have" : " has") + " no crew"); a.href = "#s-labor"; pill.append(a); } }
+    else pill.textContent = "Complete: every quantity is priced.";
+  });
+  root.append(downloadButtons());
+  const blocks = parseSheet("Summary").filter(b => b.type !== "title");
+  for (const b of blocks) {
+    if (b.type === "section") root.append(el("h2", "sec", meta("Summary", b.r, b.c).v));
+    else if (b.type === "note") root.append(el("p", "note", meta("Summary", b.r, b.c).v));
+    else if (b.type === "kv") root.append(renderKV("Summary", b));
+    else root.append(renderGrid("Summary", b));
+  }
+}
+function projName(ov) { const k = "Settings!4,2"; const v = ov && k in ov ? ov[k] : meta("Settings", 4, 2).v; return v ? String(v) : "Untitled estimate"; }
+function renderEstimates(root) {
+  root.append(el("h1", "title", "My estimates"));
+  root.append(el("p", "lede", "Each estimate is saved on this phone as you type. Estimates stay on this device; removing the app removes them."));
+  const acts = el("div", "acts"), nb = el("button", "btn pri", "New blank estimate"), ns = el("button", "btn", "New with the book's sample data"); nb.type = ns.type = "button";
+  nb.addEventListener("click", () => { openEstimate({ id: newId(), ov: blankOverrides(), t: Date.now() }, true); location.hash = "#s-settings"; toast("Blank estimate started. Fill in Settings, then the takeoff sheets."); });
+  ns.addEventListener("click", () => { openEstimate({ id: newId(), ov: {}, t: Date.now() }, true); location.hash = "#summary"; });
+  acts.append(nb, ns); root.append(acts);
+  const list = el("div", "stack"); root.append(list);
+  const items = estList.filter(e => e.id !== cur.id);
+  items.unshift({ id: cur.id, name: projName(cur.ov), t: cur.t, ov: cur.ov, current: true });
+  for (const e of items) {
+    const row = el("div", "card est"), nm = el("div", "nm"); nm.append(el("b", null, e.name), el("small", null, e.current ? (cur.id ? "Open now" : "Open now · sample data, not saved until you change something") : "Last changed " + new Date(e.t).toLocaleString()));
+    row.append(nm);
+    if (!e.current) { const o = el("button", "btn sm pri", "Open"); o.type = "button"; o.addEventListener("click", () => { openEstimate({ id: e.id, ov: e.ov, t: e.t }, false); location.hash = "#summary"; }); row.append(o); }
+    const cp = el("button", "btn sm", "Copy"); cp.type = "button";
+    cp.addEventListener("click", () => { const ov = { ...e.ov }; ov["Settings!4,2"] = projName(e.ov) + " (copy)"; openEstimate({ id: newId(), ov, t: Date.now() }, true); route(); toast("Copy opened."); }); row.append(cp);
+    if (!e.current) { const d = el("button", "btn sm", "Delete"); d.type = "button"; d.addEventListener("click", async () => { if (d.dataset.sure !== "1") { d.dataset.sure = "1"; d.textContent = "Delete for good?"; return; } estList = estList.filter(x => x.id !== e.id); if (db) try { await db.doc("estimates/" + e.id).delete(); } catch (err) { toast("Could not delete it. Check your connection and try again."); } route(); }); row.append(d); }
+    list.append(row);
+  }
+}
+function blankOverrides() {
+  const ov = {};
+  for (const sheet of TAKEOFF) for (const t of parseSheet(sheet)) {
+    if (t.type !== "table") continue;
+    const heads = t.cols.map(c => meta(sheet, t.head, c).v), catalog = heads.includes("Qty") && heads.includes("Unit") && heads.some(h => /^Unit cost/.test(String(h)));
+    for (const row of t.rows) { if (row.group || row.total) continue; for (const c of cellsOf(SH[sheet], row.r)) { if (c.k !== "i" || c.v === undefined || isF(c)) continue; if (catalog && meta(sheet, t.head, c.c).v !== "Qty") continue; if (sheet === "Plumbing" && t.head === 5 && c.c !== 3) continue; ov[sheet + "!" + row.r + "," + c.c] = null; } }
+  }
+  for (const k of ["Roofing!21,3", "Roofing!23,3", "Roofing!24,3", "Roofing!25,3", "Settings!9,2"]) ov[k] = null;
+  ov["Plumbing!63,3"] = "No"; ov["Settings!4,2"] = "New estimate";
+  return ov;
+}
+function exportCsv() {
+  const q = s => '"' + String(s).replace(/"/g, '""') + '"', lines = [["Construction cost estimate"], ["Project", projName(cur.ov)], [], ["COST SUMMARY"], ["Line", "Item", "Rate", "Amount"]];
+  for (let r = 9; r <= 19; r++) lines.push([sv("Summary", r, 1), sv("Summary", r, 2), show("Summary", r, 3), +(val("Summary", r, 4) || 0).toFixed(2)]);
+  lines.push([], ["BILL OF MATERIALS"], ["Item", "Description", "Qty", "Unit", "Unit cost", "Amount"]);
+  for (let r = 6; r <= 94; r++) { const m = meta("BOM", r, 1); if (!m) continue; const qty = val("BOM", r, 3); if (m.k === "s") lines.push([val("BOM", r, 2)]); else if (typeof qty === "number" && qty > 0) lines.push([sv("BOM", r, 1), sv("BOM", r, 2), qty, sv("BOM", r, 4), val("BOM", r, 5) || 0, +(val("BOM", r, 6) || 0).toFixed(2)]); }
+  lines.push(["", "TOTAL MATERIALS", "", "", "", +(val("BOM", 96, 6) || 0).toFixed(2)]);
+  const csv = "﻿" + lines.map(l => l.map(v => v == null ? "" : typeof v === "number" ? v : q(v)).join(",")).join("\r\n");
+  const name = projName(cur.ov).replace(/[^\p{L}\p{N} ._-]/gu, "").trim() || "Estimate";
+  downloads.save({ filename: name + " estimate.csv", data: csv }).then(() => toast("CSV downloaded."), e => { if (e && e.code !== "declined") toast("The download did not go through. Try again in a moment."); });
+}
+
+
+/* ---------- report downloads ---------- */
+let dlTried = false;
+function downloadButtons() {
+  const w = el("div", "stack"), acts = el("div", "acts dl-acts"), pdf = el("button", "btn pri", "Download PDF estimate"), csv = el("button", "btn", "Download CSV"), msg = el("p", "note dl-msg");
+  pdf.type = csv.type = "button"; pdf.addEventListener("click", exportPdf); csv.addEventListener("click", exportCsv);
+  acts.append(pdf, csv); w.append(acts, msg); setTimeout(paintDl, 0); return w;
+}
+function paintDl() {
+  for (const a of document.querySelectorAll(".dl-acts")) a.hidden = !downloads;
+  for (const m of document.querySelectorAll(".dl-msg")) { m.hidden = !!downloads; m.textContent = dlTried ? "Saving files is not available on this device." : "Preparing the download buttons…"; }
+}
+function renderReport(root) {
+  root.append(el("h1", "title", "Download report"));
+  root.append(el("p", "lede", "One PDF with the complete detailed estimate as it stands now. Downloading is optional; nothing changes in the estimate."));
+  const ol = el("ol", "note"); ["Cost summary and contractor's view", "Summary of the estimate by trade", "Bill of quantities: work items with materials, labor and equipment per trade, then mark-ups and VAT", "Bill of materials with unit costs", "Labor: crews, crew-hours, working days and the rates used", "Equipment and rentals", "Sign-off block: prepared, checked, approved", "Annex A: detailed quantity takeoff for every trade"].forEach(t => ol.append(el("li", null, t))); root.append(ol);
+  root.append(downloadButtons());
+  const kv = (l, r) => { const d = el("div", "kv"), v = el("div", "val"); d.append(el("div", "lab", l), v); onRefresh(() => { v.textContent = r(); }); root.append(d); };
+  root.append(el("h2", "sec", "What the report will show"));
+  kv("Project", () => projName(cur.ov));
+  kv("Trades with costs", () => String(boqData().length));
+  kv("Total project cost", () => "₱" + n2(val("Summary", 19, 4)));
+  kv("Materials in the bill of materials", () => String(bomRows().filter(r => r.length > 1).length));
+  kv("Work items with a quantity", () => String(laborRows().length));
+  kv("Status", () => String(val("Summary", 41, 4)));
+}
+const n2 = v => (typeof v === "number" ? v : 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nq = v => (typeof v === "number" ? v : 0).toLocaleString("en-US", { maximumFractionDigits: 3 });
+const sv = (sh, r, c) => { const m = meta(sh, r, c); if (m && m.k !== "i" && typeof m.v === "string" && m.v[0] !== "=") return m.v; const v = val(sh, r, c); return v == null || typeof v === "object" ? "" : v; };
+function bomRows() {
+  const out = [];
+  for (let r = 6; r <= 94; r++) { const m = meta("BOM", r, 1); if (!m) continue; if (m.k === "s") { out.push([String(sv("BOM", r, 2))]); continue; } const q = val("BOM", r, 3); if (typeof q === "number" && q > 0) out.push([String(sv("BOM", r, 1)), String(sv("BOM", r, 2)), nq(q), String(sv("BOM", r, 4)), n2(val("BOM", r, 5)), n2(val("BOM", r, 6))]); }
+  return out.filter((row, i) => row.length > 1 || (out[i + 1] && out[i + 1].length > 1));
+}
+function laborRows() { const out = []; for (let r = 6; r <= 40; r++) if (val("Labor", r, 4) > 0) out.push(r); return out; }
+// The PDF's built-in fonts cover Latin-1 only: spell out the peso sign and other symbols.
+function pdfText(s) {
+  return String(s).replace(/₱\s?/g, "PHP ").replace(/mm²/g, "sq.mm").replace(/m²/g, "sq.m").replace(/m³/g, "cu.m").replace(/²/g, "2").replace(/³/g, "3").replace(/≥/g, ">=").replace(/≤/g, "<=").replace(/[–—−]/g, "-").replace(/[‘’′]/g, "'").replace(/[“”″]/g, '"').replace(/…/g, "...").replace(/₀/g, "0").replace(/[^\x00-\xff]/g, "");
+}
+// Work divisions of the bill of quantities: [name, BOM rows, Labor rows, equipment names that belong here]
+const DIVS = [
+  ["Earthworks", [7, 9], [6], /backhoe|bulldozer|payloader|grader|roller|compactor|dump truck|water truck|jackhammer|compressor/i],
+  ["Concrete and masonry", [11, 17], [7, 8, 9, 12, 13, 14], /mixer|concrete pump/i],
+  ["Reinforcing steel", [19, 27], [10], null],
+  ["Formwork", [29, 33], [11], null],
+  ["Roofing", [35, 44], [18, 19, 20], null],
+  ["Ceilings, partitions and cladding", [46, 64], [21, 22], null],
+  ["Tile works", [66, 72], [15, 16, 17], null],
+  ["Painting", [74, 79], [23, 24, 25], null],
+  ["Doors and windows", [81, 81], [26, 27], null],
+  ["Plumbing", [82, 82], [28], null],
+  ["Electrical", [83, 83], [29, 30, 31], null],
+  ["Other items, equipment and rentals", [85, 94], [32, 33, 34, 35, 36, 37, 38, 39, 40], null]
+];
+const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+const num = v => (typeof v === "number" && isFinite(v) ? v : 0);
+function boqData() {
+  const divs = DIVS.map(([name, [b1, b2], lab]) => {
+    let mat = 0; for (let r = b1; r <= b2; r++) mat += num(val("BOM", r, 6));
+    const work = lab.filter(r => num(val("Labor", r, 4)) > 0).map(r => ({ desc: String(sv("Labor", r, 2)), qty: num(val("Labor", r, 4)), unit: String(sv("Labor", r, 3)), amt: num(val("Labor", r, 16)) }));
+    return { name, mat, work, lab: work.reduce((s, w) => s + w.amt, 0), equip: [], eq: 0 };
+  });
+  const other = divs[divs.length - 1];
+  for (let r = 57; r <= 68; r++) {
+    const name = String(sv("Equipment", r, 1)), cost = num(val("Equipment", r, 13));
+    if (!name || cost <= 0) continue;
+    const i = DIVS.findIndex(d => d[3] && d[3].test(name)), d = i >= 0 ? divs[i] : other;
+    d.equip.push({ desc: name + (sv("Equipment", r, 2) ? ", " + sv("Equipment", r, 2) : ""), amt: cost }); d.eq += cost;
+  }
+  for (let r = 74; r <= 79; r++) { const cost = num(val("Equipment", r, 6)); if (cost > 0) { other.equip.push({ desc: "Rental: " + sv("Equipment", r, 1), amt: cost }); other.eq += cost; } }
+  for (const d of divs) d.direct = d.mat + d.lab + d.eq;
+  return divs.filter(d => d.direct > 0);
+}
+// Section title for the annex: "A. Footing and trench excavation (Section 2.1). For a tie-beam..." -> up to the first full stop after the letter.
+function secTitle(t) { const i = t.indexOf(". ", /^[A-Z]\. /.test(t) ? 3 : 0); return (i > 0 ? t.slice(0, i) : t).slice(0, 120); }
+function takeoffSections(sheet) {
+  const out = [], blank = s => s === "" || s === "-" || s === "0" || s === "0.00";
+  let kv = null;
+  const flushKv = () => { if (kv && kv.rows.length) out.push(kv); kv = null; };
+  for (const b of parseSheet(sheet)) {
+    if (b.type === "section") { flushKv(); out.push({ type: "head", text: secTitle(String(meta(sheet, b.r, b.c).v)) }); continue; }
+    if (b.type === "kv") {
+      const cs = cellsOf(SH[sheet], b.r);
+      const lab = cs.find(c => c.k !== "i" && typeof val(sheet, b.r, c.c) === "string" && val(sheet, b.r, c.c) !== "");
+      const vals = cs.filter(c => c !== lab && (c.k === "i" || isF(c) || typeof c.v === "number")).map(c => show(sheet, b.r, c.c)).filter(s => !blank(s));
+      if (lab && vals.length) { if (!kv) kv = { type: "kv", rows: [] }; kv.rows.push([String(val(sheet, b.r, lab.c)), vals.join("   ")]); }
+      continue;
+    }
+    if (b.type !== "table") continue;
+    flushKv();
+    const rows = [];
+    for (const row of b.rows) {
+      if (row.group) continue;
+      const cs = cellsOf(SH[sheet], row.r);
+      const shown = b.cols.map(c => (meta(sheet, row.r, c) ? show(sheet, row.r, c) : ""));
+      const hasNum = b.cols.some(c => { const m = meta(sheet, row.r, c); return m && (isF(m) || m.k === "i") && num(val(sheet, row.r, c)) !== 0; });
+      if (row.total ? !hasNum : (rowEmpty(sheet, b, row) || !hasNum)) continue;
+      rows.push({ cells: shown, total: !!row.total || cs.some(c => c.k === "g") });
+    }
+    if (!rows.length) continue;
+    const keep = b.cols.map((c, i) => rows.some(r => !blank(r.cells[i])));
+    out.push({ type: "table", head: b.cols.filter((c, i) => keep[i]).map(c => show(sheet, b.head, c)), rows: rows.map(r => ({ total: r.total, cells: r.cells.filter((x, i) => keep[i]) })) });
+  }
+  flushKv();
+  return out;
+}
+function buildPdf() {
+  const doc = new window.jspdf.jsPDF({ unit: "pt", format: "a4" }), M = 40, navy = [17, 17, 17], band = [230, 230, 230];
+  const W = () => doc.internal.pageSize.getWidth(), H = () => doc.internal.pageSize.getHeight();
+  const T = s => pdfText(s);
+  let y = M;
+  const need = h => { if (y + h > H() - 60) { doc.addPage("a4", W() > H() ? "landscape" : "portrait"); y = M; } };
+  const heading = (t, size) => { need(60); doc.setFont("helvetica", "bold"); doc.setFontSize(size || 12); doc.setTextColor(...navy); doc.text(T(t), M, y + 10); doc.setTextColor(0); y += (size || 12) + 8; };
+  const note = t => { doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(90); const lines = doc.splitTextToSize(T(t), W() - 2 * M); need(lines.length * 9 + 4); doc.text(lines, M, y + 6); doc.setTextColor(0); y += lines.length * 9 + 8; };
+  const cellT = c => (c && typeof c === "object" ? Object.assign({}, c, { content: T(c.content) }) : T(c == null ? "" : c));
+  const table = (head, body, opts) => { doc.autoTable(Object.assign({ startY: y, head: head ? [head.map(cellT)] : undefined, body: body.map(r => r.map(cellT)), margin: { left: M, right: M, bottom: 50 }, styles: { font: "helvetica", fontSize: 8, cellPadding: 3, overflow: "linebreak", valign: "middle" }, headStyles: { fillColor: navy, textColor: 255, fontStyle: "bold", fontSize: 7.5 }, rowPageBreak: "avoid" }, opts || {})); y = doc.lastAutoTable.finalY + 16; };
+  const bandRow = (text, span) => [{ content: text, colSpan: span, styles: { fillColor: band, fontStyle: "bold" } }];
+  const B = (text, right, fill) => ({ content: text, styles: Object.assign({ fontStyle: "bold", halign: right ? "right" : "left" }, fill ? { fillColor: fill } : {}) });
+  const R = text => ({ content: text, styles: { halign: "right" } });
+  const totalCost = num(val("Summary", 19, 4)), direct = num(val("Summary", 12, 4)), k = direct > 0 ? totalCost / direct : 0;
+
+  // Title block
+  doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.setTextColor(...navy); doc.text("DETAILED COST ESTIMATE", M, y + 14); doc.setTextColor(0); y += 24;
+  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(90); doc.text("Bill of quantities, bill of materials, labor, equipment and quantity takeoff", M, y + 6); doc.setTextColor(0); y += 18;
+  const info = [["Project", sv("Settings", 4, 2)], ["Location", sv("Settings", 5, 2)], ["Owner / client", sv("Settings", 6, 2)], ["Estimate date", sv("Settings", 7, 2)], ["Prepared by", sv("Settings", 8, 2)], ["Floor area", nq(val("Settings", 9, 2)) + " m², " + nq(val("Settings", 10, 2)) + " storey(s)"], ["Project type", sv("Settings", 27, 2)], ["Report generated", new Date().toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric" })]].filter(r => r[1] !== "");
+  table(null, info, { theme: "plain", styles: { font: "helvetica", fontSize: 9, cellPadding: 2 }, columnStyles: { 0: { fontStyle: "bold", cellWidth: 110 } } });
+  table(null, [[B("TOTAL PROJECT COST, VAT included"), B("PHP " + n2(totalCost), true)], ["Direct cost (materials, labor, equipment)", R("PHP " + n2(direct))], ["Cost per m² of floor area", R("PHP " + n2(val("Summary", 22, 4)))], ["Contract time", R(nq(val("Summary", 27, 4)) + " calendar days")]], { theme: "grid", styles: { font: "helvetica", fontSize: 10, cellPadding: 5, lineColor: [200, 205, 215] }, columnStyles: { 0: { cellWidth: 300 } } });
+
+  // 1. Cost summary
+  heading("1. Cost summary");
+  const sum = []; for (let r = 9; r <= 19; r++) { const key = [12, 17, 19].includes(r), a = [String(sv("Summary", r, 1)), String(sv("Summary", r, 2)), show("Summary", r, 3), n2(val("Summary", r, 4)), show("Summary", r, 5)]; sum.push(key ? a.map((c, i) => B(c, i > 1, band)) : a.map((c, i) => (i > 1 ? R(c) : c))); }
+  table(["Line", "Item", "Rate", "Amount (PHP)", "% of total"], sum);
+  const view = []; for (let r = 22; r <= 28; r++) { const v = val("Summary", r, 4); if ((r === 25 || r === 26) && !(num(val("Summary", 25, 4)) > 0)) continue; view.push([String(sv("Summary", r, 2)), R(typeof v === "number" ? (r === 24 ? (v * 100).toFixed(1) + "%" : r === 27 ? nq(v) : n2(v)) : String(v || ""))]); }
+  view.push(["Completeness check", R(String(sv("Summary", 41, 4)))]);
+  table(["Contractor's view", ""], view);
+
+  // 2. Summary by trade and bill of quantities
+  const divs = boqData();
+  heading("2. Summary of the estimate by trade");
+  const st = divs.map((d, i) => [ROMAN[i], d.name, R(n2(d.mat)), R(n2(d.lab)), R(n2(d.eq)), R(n2(d.direct)), R(direct > 0 ? (d.direct / direct * 100).toFixed(1) + "%" : ""), R(n2(d.direct * k))]);
+  const tot = divs.reduce((a, d) => [a[0] + d.mat, a[1] + d.lab, a[2] + d.eq, a[3] + d.direct], [0, 0, 0, 0]);
+  st.push([B("", 0, band), B("TOTAL", 0, band), B(n2(tot[0]), 1, band), B(n2(tot[1]), 1, band), B(n2(tot[2]), 1, band), B(n2(tot[3]), 1, band), B("100.0%", 1, band), B(n2(tot[3] * k), 1, band)]);
+  table(["", "Trade", "Materials", "Labor", "Equipment", "Direct cost", "%", "With mark-ups and VAT"], st, { columnStyles: { 0: { cellWidth: 26 } } });
+  note("Amounts in PHP. \"With mark-ups and VAT\" spreads overhead, contingency, profit, mobilization and VAT over each trade in proportion to its direct cost (factor " + k.toFixed(4) + ").");
+
+  heading("3. Bill of quantities");
+  const bq = [];
+  divs.forEach((d, i) => {
+    bq.push(bandRow(ROMAN[i] + ". " + d.name.toUpperCase(), 8));
+    d.work.forEach((w, j) => bq.push([ROMAN[i] + "." + (j + 1), w.desc, R(nq(w.qty)), w.unit, "", R(n2(w.amt)), "", R(n2(w.amt))]));
+    if (d.mat > 0) bq.push(["", "Materials (itemized in the Bill of materials)", "1", "lot", R(n2(d.mat)), "", "", R(n2(d.mat))]);
+    d.equip.forEach(e => bq.push(["", e.desc, "1", "lot", "", "", R(n2(e.amt)), R(n2(e.amt))]));
+    bq.push([B(""), B("Subtotal, " + d.name), "", "", B(n2(d.mat), 1), B(n2(d.lab), 1), B(n2(d.eq), 1), B(n2(d.direct), 1)]);
+  });
+  bq.push(bandRow("DIRECT COST AND MARK-UPS", 8));
+  bq.push([B(""), B("Direct cost (total of all trades)"), "", "", B(n2(tot[0]), 1), B(n2(tot[1]), 1), B(n2(tot[2]), 1), B(n2(tot[3]), 1)]);
+  for (let r = 13; r <= 19; r++) { if (r === 17) { bq.push([B(""), B(String(sv("Summary", r, 2))), "", "", "", "", "", B(n2(val("Summary", r, 4)), 1)]); continue; } const v = num(val("Summary", r, 4)); if (v === 0 && r !== 19) continue; const label = String(sv("Summary", r, 2)) + (show("Summary", r, 3) ? " (" + show("Summary", r, 3) + ")" : ""); bq.push(r === 19 ? [B("", 0, band), B(label, 0, band), B("", 0, band), B("", 0, band), B("", 0, band), B("", 0, band), B("", 0, band), B(n2(v), 1, band)] : ["", label, "", "", "", "", "", R(n2(v))]); }
+  table(["Item", "Description", "Qty", "Unit", "Materials", "Labor", "Equipment", "Amount (PHP)"], bq, { styles: { font: "helvetica", fontSize: 7.5, cellPadding: 2.5, overflow: "linebreak", valign: "middle" }, columnStyles: { 0: { cellWidth: 34 }, 1: { cellWidth: 158 }, 2: { cellWidth: 44 }, 3: { cellWidth: 32 }, 4: { cellWidth: 62 }, 5: { cellWidth: 60 }, 6: { cellWidth: 55 }, 7: { cellWidth: 70 } } });
+
+  // 4. Bill of materials
+  heading("4. Bill of materials");
+  const bom = bomRows().map(r => (r.length === 1 ? bandRow(r[0], 6) : [r[0], r[1], R(r[2]), r[3], R(r[4]), R(r[5])]));
+  bom.push([B(""), B("TOTAL MATERIALS"), "", "", "", B(n2(val("BOM", 96, 6)), true)]);
+  table(["Item", "Description", "Qty", "Unit", "Unit cost (PHP)", "Amount (PHP)"], bom, { columnStyles: { 0: { cellWidth: 34 } } });
+
+  // 5. Labor
+  heading("5. Labor");
+  const lr = laborRows();
+  const lab = lr.map(r => [String(sv("Labor", r, 2)), nq(val("Labor", r, 4)) + " " + sv("Labor", r, 3), [6, 7, 8].map(c => nq(val("Labor", r, c))).join(" / "), R(n2(val("Labor", r, 12))), R(n2(val("Labor", r, 14))), R(n2(val("Labor", r, 15))), R(n2(val("Labor", r, 16))), R(nq(val("Labor", r, 18)))]);
+  lab.push([B("Total"), "", "", "", B(n2(val("Labor", 41, 14)), true), B(n2(val("Labor", 41, 15)), true), B(n2(val("Labor", 41, 16)), true), ""]);
+  table(["Work item", "Quantity", "Crew F / S / U", "Crew-hours", "Labor (PHP)", "Minor tools (PHP)", "Total (PHP)", "Days"], lab, { columnStyles: { 0: { cellWidth: 150 }, 1: { cellWidth: 72 }, 2: { cellWidth: 50 }, 3: { cellWidth: 48 }, 4: { cellWidth: 58 }, 5: { cellWidth: 50 }, 6: { cellWidth: 58 }, 7: { cellWidth: 29 } } });
+  const rates = [["Foreman", 20], ["Skilled labor", 24], ["Unskilled labor", 26]].map(([n, r]) => [n, R(n2(val("LaborRates", r, 4))), R(n2(val("LaborRates", r, 12))), R(n2(val("LaborRates", r, 13)))]);
+  table(["Labor rates used", "Daily basic (PHP)", "Daily cost with benefits (PHP)", "Hourly rate (PHP)"], rates);
+  note("Crew = foreman / skilled / unskilled. Daily minimum wage basis PHP " + n2(val("LaborRates", 4, 2)) + "; benefits are 13th-month pay, service incentive leave, SSS + EC, PhilHealth and Pag-IBIG. Contract time: " + nq(val("Labor", 44, 4)) + " critical-path working days, " + nq(val("Labor", 49, 4)) + " calendar days.");
+
+  // 6. Equipment
+  heading("6. Equipment and rentals");
+  const eq = []; for (let r = 57; r <= 68; r++) if (sv("Equipment", r, 1) !== "" && num(val("Equipment", r, 13)) > 0) eq.push([String(sv("Equipment", r, 1)), String(sv("Equipment", r, 2)), R(n2(val("Equipment", r, 8))), R(nq(val("Equipment", r, 9))), R(n2(val("Equipment", r, 12))), R(n2(val("Equipment", r, 13)))]);
+  for (let r = 74; r <= 79; r++) if (num(val("Equipment", r, 6)) > 0) eq.push([String(sv("Equipment", r, 1)), "Rental: " + nq(val("Equipment", r, 2)) + " " + sv("Equipment", r, 3) + " × " + nq(val("Equipment", r, 4)), "", "", R(n2(val("Equipment", r, 5))), R(n2(val("Equipment", r, 6)))]);
+  eq.push([B("Total"), "", "", "", "", B(n2(val("Equipment", 90, 2)), true)]);
+  table(["Equipment", "Work", "Hours worked", "Days charged", "Rate (PHP/h)", "Cost (PHP)"], eq);
+  note("Machines are charged in whole 8-hour days; idle hours of a charged day are paid.");
+
+  // Sign-off
+  need(130); y += 6;
+  note("Planning estimate. Quantities follow the takeoff in Annex A; prices are those entered in the app on the report date. The approved plans, specifications and current quotations govern.");
+  y += 18; const colW = (W() - 2 * M) / 3;
+  ["Prepared by", "Checked by", "Approved by"].forEach((t, i) => { const x = M + i * colW; doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(90); doc.text(t + ":", x, y); doc.setTextColor(0); doc.setDrawColor(120); doc.line(x, y + 34, x + colW - 24, y + 34); doc.setFont("helvetica", "bold"); doc.setFontSize(9); if (i === 0 && sv("Settings", 8, 2)) doc.text(T(String(sv("Settings", 8, 2))), x, y + 30); doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(90); doc.text("Signature over printed name, date", x, y + 44); doc.setTextColor(0); });
+  y += 60;
+
+  // Annex A: detailed quantity takeoff, landscape
+  doc.addPage("a4", "landscape"); y = M;
+  heading("Annex A. Detailed quantity takeoff", 14);
+  note("Every takeoff row that has a quantity, with the dimensions entered and the quantities computed from them, trade by trade.");
+  const labels = {}; for (const p of PAGES) if (p[2] && !labels[p[2]]) labels[p[2]] = p[1];
+  let n = 0;
+  for (const sheet of TAKEOFF) {
+    const secs = takeoffSections(sheet);
+    if (!secs.some(s => s.type !== "head")) continue;
+    n++; heading("A." + n + "  " + labels[sheet], 11);
+    secs.forEach((s, i) => {
+      if (s.type === "head") { if (secs.slice(i + 1).find(x => x.type !== "head") && (secs[i + 1] || {}).type !== "head") { doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); need(30); doc.text(T(s.text), M, y + 6); y += 12; } return; }
+      if (s.type === "kv") { table(null, s.rows.map(r => [r[0], R(r[1])]), { theme: "grid", styles: { font: "helvetica", fontSize: 7.5, cellPadding: 2.5, lineColor: [210, 214, 222] }, columnStyles: { 0: { cellWidth: 330 } }, tableWidth: 470 }); return; }
+      const first = String(s.head[0] || "");
+      table(s.head, s.rows.map(r => r.cells.map((c, j) => (r.total ? B(c, j > 0 && /\d/.test(c), band) : /^-?[\d,.]+%?$/.test(c) && j > 0 ? R(c) : c))), { styles: { font: "helvetica", fontSize: 6.5, cellPadding: 2, overflow: "linebreak", valign: "middle" }, headStyles: { fillColor: navy, textColor: 255, fontStyle: "bold", fontSize: 6.3 }, horizontalPageBreak: true, horizontalPageBreakRepeat: /^(No\.|Ckt|Mark)$/.test(first) ? [0, 1] : 0 });
+    });
+  }
+
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(110); doc.text(T(projName(cur.ov) + " · Detailed cost estimate"), M, H() - 22); doc.text("Page " + i + " of " + pages, W() - M, H() - 22, { align: "right" }); doc.setTextColor(0); }
+  return doc;
+}
+function exportPdf() {
+  if (!window.jspdf) { toast("The PDF tool did not load. Check your connection and reload the page."); return; }
+  let data; try { data = buildPdf().output("arraybuffer"); } catch (e) { toast("The PDF could not be built. Reload the page and try again."); return; }
+  const name = projName(cur.ov).replace(/[^\p{L}\p{N} ._-]/gu, "").trim() || "Estimate";
+  downloads.save({ filename: name + " estimate.pdf", data }).then(() => toast("PDF report downloaded."), e => { if (e && e.code !== "declined") toast("The report could not be saved. Try again in a moment."); });
+}
+
+/* ---------- saving ---------- */
+const newId = () => "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+let saveTimer = null, saving = false, dirty = false;
+function touched() { if (!cur.id) cur.id = newId(); cur.t = Date.now(); dirty = true; saveLocal(); clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1200); paintTop(); }
+function saveLocal() { try { localStorage.setItem("cew.cur", JSON.stringify(cur)); } catch (e) { /* storage unavailable */ } }
+async function saveRemote() {
+  if (!db || !dbRead || saving || !dirty || !cur.id) return;
+  saving = true; dirty = false; paintTop();
+  const snap = { id: cur.id, name: projName(cur.ov), t: cur.t, ov: { ...cur.ov } };
+  try { await db.doc("estimates/" + snap.id).set({ name: snap.name, t: snap.t, ov: JSON.stringify(snap.ov) }); const i = estList.findIndex(e => e.id === snap.id); if (i >= 0) estList[i] = snap; else estList.push(snap); saveState = "ok"; }
+  catch (e) { dirty = true; saveState = e && e.code === "invalid_argument" ? "ro" : "err"; }
+  saving = false; paintTop();
+  if (dirty && saveState !== "ro") { clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, saveState === "err" ? 8000 : 1200); }
+}
+let saveState = "ok";
+function openEstimate(e, isNew) {
+  cur = { id: e.id, ov: { ...e.ov }, t: e.t || Date.now() };
+  buildEngine(); applyOverrides(cur.ov); saveLocal();
+  if (isNew) { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 300); }
+  route();
+}
+async function connect() {
+  if (!window.claude || !window.claude.use) return;
+  window.claude.use("downloads").then(d => { downloads = d; dlTried = true; paintDl(); });
+  db = await window.claude.use("db");
+  if (!db) { paintTop(); return; }
+  try {
+    const snap = await db.collection("estimates").get();
+    estList = snap.docs.map(d => { const x = d.data() || {}; let ov = {}; try { ov = JSON.parse(x.ov || "{}"); } catch (e) { /* unreadable entry */ } return { id: d.id, name: String(x.name || "Untitled estimate"), t: Number(x.t) || 0, ov }; }).sort((a, b) => b.t - a.t);
+    dbRead = true;
+    const mine = cur.id && estList.find(e => e.id === cur.id);
+    if (mine && mine.t >= cur.t && !dirty) openEstimate(mine, false);
+    else if (!cur.id && estList.length) openEstimate(estList[0], false);
+    else if (cur.id) { dirty = true; saveRemote(); }
+    if (location.hash === "#estimates") route();
+  } catch (e) { saveState = "err"; }
+  paintTop();
+}
+
+/* ---------- shell ---------- */
+function paintTop() {
+  if (!hf) return;
+  $("topTotal").textContent = peso(val("Summary", 19, 4));
+  const st = !cur.id ? "Sample data, Legazpi prices" : !db ? "Saved on this phone" : saveState === "ro" ? "View only: changes are not saved" : saveState === "err" ? "Not saved yet, will retry" : dirty || saving ? "Saving…" : "Saved on this phone";
+
+}
+function buildNav() {
+  const nav = $("nav");
+  for (const [g, items] of NAV) { nav.append(el("h3", null, g)); for (const [hash, label, , hint] of items) { const a = el("a"); a.href = "#" + hash; a.dataset.hash = hash; a.append(el("span", null, label)); if (hint) a.append(el("i", null, hint)); nav.append(a); } }
+}
+function route() {
+  if (!hf) return;
+  let hash = location.hash.slice(1); let page = PAGES.find(p => p[0] === hash); if (!page) { page = PAGES[0]; hash = page[0]; }
+  binds = []; const root = $("view"); root.textContent = ""; const stack = el("div", "stack"); root.append(stack);
+  if (hash === "summary") renderSummary(stack); else if (hash === "estimates") renderEstimates(stack); else if (hash === "report") renderReport(stack); else renderSheet(page[2], stack, PAGE_ROWS[hash]);
+  const order = PAGES.filter(p => p[0] !== "estimates"), i = order.indexOf(page);
+  if (i >= 0) { const pg = el("div", "pager"); for (const [j, cls, w] of [[i - 1, "prev", "Previous"], [i + 1, "next", "Next"]]) { const p = order[j]; if (!p) { pg.append(el("span")); continue; } const a = el("a", cls); a.href = "#" + p[0]; a.append(el("small", null, w), document.createTextNode(p[1])); pg.append(a); } root.append(pg); }
+  $("whereSheet").textContent = page[1];
+  for (const a of $("nav").querySelectorAll("a")) { if (a.dataset.hash === hash) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
+  closeNav(); paintTop(); window.scrollTo(0, 0);
+}
+function closeNav() { document.body.classList.remove("nav-open"); $("menuBtn").setAttribute("aria-expanded", "false"); }
+let toastTimer; function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3500); }
+$("menuBtn").addEventListener("click", () => { const open = document.body.classList.toggle("nav-open"); $("menuBtn").setAttribute("aria-expanded", String(open)); });
+$("scrim").addEventListener("click", closeNav);
+$("totalBtn").addEventListener("click", () => { location.hash = "#summary"; });
+window.addEventListener("hashchange", route);
+window.addEventListener("keydown", e => { if (e.key === "Escape") closeNav(); });
+
+(async function start() {
+  buildNav();
+  try {
+    if (typeof HyperFormula === "undefined") throw new Error("engine");
+    WB = await (await fetch("workbook.json")).json();
+  } catch (e) { $("view").textContent = ""; $("view").append(el("p", "loading", "The workbook could not be loaded. Check your connection and reload the page.")); return; }
+  indexWorkbook(); buildEngine();
+  try { const s = JSON.parse(localStorage.getItem("cew.cur") || "null"); if (s && s.id && s.ov) { cur = { id: s.id, ov: s.ov, t: s.t || 0 }; applyOverrides(cur.ov); } } catch (e) { /* no saved copy */ }
+  route(); connect();
+  window.dispatchEvent(new Event("vc-ready"));
+})();
+</script>
+</body>
+</html>
