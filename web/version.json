@@ -5,5 +5,10 @@
     "workbook.json",
     "standalone.js"
   ],
-  "minBuild": 8
+  "minBuild": 8,
+  "apk": {
+    "build": 8,
+    "name": "1.8",
+    "url": "https://raw.githubusercontent.com/engrcesar/Vcestimate-Updates/main/apk/Vcestimate-App.apk"
+  }
 }

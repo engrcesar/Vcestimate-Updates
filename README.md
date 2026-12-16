@@ -4,8 +4,8 @@ This repository delivers updates to every installed copy of Vcestimate App. It h
 
 - `web/` — the app's content. Phones download it in the background when it changes (`web/version.json` says which version is current).
 - `revoked.json` — device codes of cancelled phones. Edit it from the cancellation list in your key generator.
-- **Releases** — the newest installable app, always at
-  https://github.com/engrcesar/Vcestimate-Updates/releases/latest/download/Vcestimate-App.apk
+- `apk/Vcestimate-App.apk` — the newest installable app, always at
+  https://raw.githubusercontent.com/engrcesar/Vcestimate-Updates/main/apk/Vcestimate-App.apk
 
 ## Installing on a new phone
 
